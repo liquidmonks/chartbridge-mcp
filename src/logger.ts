@@ -12,11 +12,13 @@ export type LogLevel = "debug" | "info" | "warn" | "error";
 const LEVEL_ORDER: Record<LogLevel, number> = { debug: 10, info: 20, warn: 30, error: 40 };
 
 const SENSITIVE_KEYS =
-  /^(access_token|refresh_token|id_token|token|code|code_verifier|client_secret|authorization|password|secret|state|patient|vault_key)$/i;
+  /^(access_token|refresh_token|id_token|token|code|code_verifier|client_secret|authorization|password|secret|state|patient|vault_key|privateKeyPem|private_key|dynamicClient)$/i;
 
 const REDACTION_PATTERNS: Array<[RegExp, string]> = [
   // Authorization: Bearer <token>
   [/\b(Bearer)\s+[A-Za-z0-9._~+/=-]+/gi, "$1 [REDACTED]"],
+  // PEM private keys (Epic dynamic-client device key)
+  [/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g, "[REDACTED_PRIVATE_KEY]"],
   // JWT-shaped strings
   [/\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\b/g, "[REDACTED_JWT]"],
   // key=value pairs in query strings / form bodies
