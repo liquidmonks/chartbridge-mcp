@@ -1,0 +1,46 @@
+{
+  "resourceType": "Bundle",
+  "type": "searchset",
+  "total": 2,
+  "entry": [
+    {
+      "resource": {
+        "resourceType": "DocumentReference",
+        "id": "syn-doc-1",
+        "status": "current",
+        "type": { "coding": [{ "system": "http://loinc.org", "code": "11506-3", "display": "Progress note" }], "text": "Progress note" },
+        "category": [{ "coding": [{ "system": "http://hl7.org/fhir/us/core/CodeSystem/us-core-documentreference-category", "code": "clinical-note" }] }],
+        "date": "2026-12-10T16:00:00Z",
+        "author": [{ "display": "Dr. Example Clinician (synthetic)" }],
+        "description": "Follow-up visit",
+        "content": [
+          {
+            "attachment": {
+              "contentType": "text/plain",
+              "data": "U1lOVEhFVElDIFRFU1QgREFUQSAtIE5PVCBBIFJFQUwgUEFUSUVOVC4KUHJvZ3Jlc3Mgbm90ZTogUGF0aWVudCByZXBvcnRzIG1pbGQgc2Vhc29uYWwgYWxsZXJneSBzeW1wdG9tcy4gQmxvb2QgcHJlc3N1cmUgd2VsbCBjb250cm9sbGVkIG9uIGxpc2lub3ByaWwuClBsYW46IGNvbnRpbnVlIGN1cnJlbnQgbWVkaWNhdGlvbnM7IGZvbGxvdyB1cCBpbiA2IG1vbnRocy4="
+            }
+          }
+        ]
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "DocumentReference",
+        "id": "syn-doc-2",
+        "status": "current",
+        "type": { "text": "Visit summary" },
+        "category": [{ "coding": [{ "system": "http://hl7.org/fhir/us/core/CodeSystem/us-core-documentreference-category", "code": "clinical-note" }] }],
+        "date": "2026-10-05T14:00:00Z",
+        "author": [{ "display": "Example Nurse Practitioner (synthetic)" }],
+        "content": [
+          {
+            "attachment": {
+              "contentType": "text/html",
+              "data": "PGh0bWw+PGJvZHk+PGgyPlZpc2l0IFN1bW1hcnk8L2gyPjxwPlNZTlRIRVRJQyBURVNUIERBVEEuPC9wPjxzY3JpcHQ+YWxlcnQoIngiKTwvc2NyaXB0PjxwPkFubnVhbCB3ZWxsbmVzcyB2aXNpdC4gSW1tdW5pemF0aW9ucyByZXZpZXdlZCAmYW1wOyB1cCB0byBkYXRlLjwvcD48L2JvZHk+PC9odG1sPg=="
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

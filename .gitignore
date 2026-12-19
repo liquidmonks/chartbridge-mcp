@@ -1,0 +1,54 @@
+# Dependencies & build output
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+
+# Secrets & local configuration — NEVER commit
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+vault.key
+vault.salt
+tokens.enc
+tokens.enc.tmp
+*.token
+*.tokens.json
+credentials*.json
+client_secret*.json
+
+# Local health data caches — NEVER commit
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+.chartbridge-mcp/
+data/
+exports/
+
+# Real FHIR / health exports (only synthetic fixtures under fixtures/ are allowed)
+*.ndjson
+*-export.json
+real-*.json
+
+# Logs
+*.log
+npm-debug.log*
+logs/
+
+# Editors / OS
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.swp
+
+# AI agent workspace files (never ship in packages or public web roots)
+.gemini/
+.agents/

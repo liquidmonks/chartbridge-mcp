@@ -1,0 +1,35 @@
+{
+  "resourceType": "Bundle",
+  "type": "searchset",
+  "total": 2,
+  "entry": [
+    {
+      "resource": {
+        "resourceType": "Immunization",
+        "id": "syn-imm-1",
+        "status": "completed",
+        "vaccineCode": {
+          "coding": [{ "system": "http://hl7.org/fhir/sid/cvx", "code": "158", "display": "influenza, injectable, quadrivalent, contains preservative" }],
+          "text": "Influenza vaccine (quadrivalent)"
+        },
+        "occurrenceDateTime": "2026-10-05",
+        "lotNumber": "SYN-LOT-0001",
+        "expirationDate": "2027-06-30"
+      },
+      "search": { "mode": "match" }
+    },
+    {
+      "resource": {
+        "resourceType": "Immunization",
+        "id": "syn-imm-2",
+        "status": "completed",
+        "vaccineCode": {
+          "coding": [{ "system": "http://hl7.org/fhir/sid/cvx", "code": "115", "display": "Tdap" }],
+          "text": "Tdap"
+        },
+        "occurrenceDateTime": "2019-04-20"
+      },
+      "search": { "mode": "match" }
+    }
+  ]
+}
