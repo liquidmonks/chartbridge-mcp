@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import { open, seal, type SealedBox } from "../security/aes-gcm.js";
 import { ensurePrivateDir } from "../security/vault-key.js";
+import { DynamicClientSchema } from "./dcr.js";
 import type { StoredTokenSet } from "./oauth.js";
 
 export type ProviderId = "epic-fhir" | "google-health";
@@ -36,6 +37,7 @@ const StoredTokenSetSchema = z.object({
   patientId: z.string().optional(),
   obtainedAt: z.number(),
   tokenEndpoint: z.string().optional(),
+  dynamicClient: DynamicClientSchema.optional(),
 });
 
 const SealedBoxSchema = z.object({ v: z.number(), iv: z.string(), tag: z.string(), ct: z.string() });

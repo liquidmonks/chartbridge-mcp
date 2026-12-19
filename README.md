@@ -40,7 +40,8 @@ cp .env.example .env        # fill in YOUR client IDs; never commit .env
 node dist/index.js auth epic      # OAuth 2.0 + PKCE in your browser (URL printed to the terminal)
 node dist/index.js auth google    # optional
 node dist/index.js sync           # fetch & cache records locally (encrypted)
-node dist/index.js status         # what's connected, last sync
+node dist/index.js status         # what's connected, how access renews, last sync
+node dist/index.js renew epic     # renew access now (checks lasting access works)
 node dist/index.js serve          # MCP over stdio (what AI clients launch)
 ```
 
@@ -48,7 +49,7 @@ Then add ChartBridge to your AI client. See **[docs/client-config.md](./docs/cli
 
 ### Try it with the Epic on FHIR sandbox (synthetic patients)
 
-1. At [fhir.epic.com → Build Apps](https://fhir.epic.com/Developer/Apps), create a **patient-facing** app. Make it a **public client** and select **R4**.
+1. At [fhir.epic.com → Build Apps](https://fhir.epic.com/Developer/Apps), create a **patient-facing** app. Make it a **public client**, tick **Can Register Dynamic Clients** (JWT Bearer) so access lasts without hourly sign-ins, select **R4**, and click **Save & Ready for Sandbox**.
 2. Enable the R4 read/search APIs for `Patient`, `Condition`, `MedicationRequest`, `Observation`, `AllergyIntolerance`, `Immunization`, and `DocumentReference`.
 3. Set the redirect URI to `http://127.0.0.1:4123/callback`.
 4. In `.env`, set:
@@ -99,11 +100,12 @@ Desktop AI Client (Antigravity / Claude / ChatGPT / Codex)
 
 ```text
 src/
-├── index.ts                     CLI: serve | auth | sync | status | logout
+├── index.ts                     CLI: serve | auth | sync | status | renew | logout
 ├── config.ts                    Zod-validated env config (BYO credentials)
 ├── logger.ts                    Redacted, stderr-only JSON logger
 ├── security/                    AES-256-GCM helpers, local vault key
-├── auth/                        PKCE, OAuth primitives, loopback callback, token vault, login flows
+├── auth/                        PKCE, OAuth primitives, loopback callback, token vault, login flows,
+│                                Epic dynamic client registration (device key + JWT bearer)
 ├── adapters/
 │   ├── types.ts                 Normalized records + source attribution
 │   ├── epic-fhir/               SMART discovery, GET-only FHIR client, US Core mappers

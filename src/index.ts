@@ -6,6 +6,7 @@
  *   chartbridge-mcp auth epic|google
  *   chartbridge-mcp sync
  *   chartbridge-mcp status
+ *   chartbridge-mcp renew epic|google
  *   chartbridge-mcp logout [epic|google|all]
  *
  * stdout is reserved for MCP JSON-RPC in stdio mode; all human-facing output goes to stderr.
@@ -14,7 +15,7 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { loadConfig, loadDotEnv, type AppConfig } from "./config.js";
 import { createLogger, type Logger } from "./logger.js";
-import { loginEpic, loginGoogle } from "./auth/flows.js";
+import { loginEpic, loginGoogle, renewAccessToken, renewalMode } from "./auth/flows.js";
 import { EncryptedFileTokenStore, type ProviderId } from "./auth/token-store.js";
 import { resolveVaultKey } from "./security/vault-key.js";
 import { HealthCache } from "./storage/db.js";
@@ -29,6 +30,7 @@ Usage:
   chartbridge-mcp auth <epic|google>     Connect a data source (OAuth 2.0 + PKCE)
   chartbridge-mcp sync                   Refresh the local encrypted cache
   chartbridge-mcp status                 Show connected sources and last sync
+  chartbridge-mcp renew <epic|google>    Renew access now (checks lasting access works)
   chartbridge-mcp logout [epic|google|all]  Delete stored tokens (and cached data for "all")
 
 Not a medical device. Not a HIPAA-covered cloud service. Data stays on this machine.
@@ -90,11 +92,11 @@ async function main(argv: string[]): Promise<void> {
       if (provider === "epic-fhir") {
         if (!config.epic) throw new Error("Set EPIC_FHIR_BASE_URL and EPIC_CLIENT_ID (see .env.example)");
         const r = await loginEpic(config.epic, { store, onAuthorizeUrl });
-        reportLogin(r.scopeCheck.missing, r.warnings, "Epic");
+        reportLogin(r.scopeCheck.missing, r.warnings, "Epic", r.hasRefreshToken || r.hasDynamicClient);
       } else if (provider === "google-health") {
         if (!config.google) throw new Error("Set GOOGLE_CLIENT_ID (and GOOGLE_CLIENT_SECRET for Desktop clients)");
         const r = await loginGoogle(config.google, { store, onAuthorizeUrl });
-        reportLogin(r.scopeCheck.missing, r.warnings, "Google Health");
+        reportLogin(r.scopeCheck.missing, r.warnings, "Google Health", r.hasRefreshToken || r.hasDynamicClient);
       } else {
         throw new Error("Specify a source: chartbridge-mcp auth epic | google");
       }
@@ -124,12 +126,25 @@ async function main(argv: string[]): Promise<void> {
         say(`Epic configured: ${config.epic ? "yes" : "no"}; Google Health configured: ${config.google ? "yes" : "no"}`);
         for (const p of await store.list()) {
           const t = await store.get(p);
-          say(`- ${p}: connected; scopes granted: ${t?.grantedScopes.length ?? 0}; refresh token: ${t?.refreshToken ? "yes" : "no"}`);
+          say(`- ${p}: connected; scopes granted: ${t?.grantedScopes.length ?? 0}; renewal: ${RENEWAL_LABEL[renewalMode(t)]}`);
         }
         for (const s of cache.syncStates()) say(`- ${s.source}: last sync ${s.lastSyncAt}`);
       } finally {
         cache.close();
       }
+      return;
+    }
+
+    case "renew": {
+      const provider = providerFromArg(sub);
+      if (provider === "all") throw new Error("Specify a source: chartbridge-mcp renew epic | google");
+      const client = provider === "epic-fhir" ? config.epic : config.google;
+      if (!client) throw new Error(`${provider} is not configured`);
+      const { store, cache } = openContext(config);
+      cache.close();
+      const mode = renewalMode(await store.get(provider));
+      await renewAccessToken(provider, store, client);
+      say(`${provider}: access renewed via ${RENEWAL_LABEL[mode]}.`);
       return;
     }
 
@@ -181,8 +196,15 @@ async function main(argv: string[]): Promise<void> {
   }
 }
 
-function reportLogin(missing: string[], warnings: string[], label: string): void {
+const RENEWAL_LABEL = {
+  "refresh-token": "refresh token",
+  "device-key": "device key (Epic dynamic client)",
+  none: "none (sign in again when it expires)",
+} as const;
+
+function reportLogin(missing: string[], warnings: string[], label: string, lasting: boolean): void {
   say(`\n${label} connected. Tokens are stored encrypted on this machine.`);
+  if (lasting) say("Lasting access is set up: ChartBridge renews access automatically for the period you approved.");
   if (missing.length) say(`Not granted (those tools will return fewer records): ${missing.join(", ")}`);
   for (const w of warnings) say(`warning: ${w}`);
   say("Next: run `chartbridge-mcp sync` to populate the local cache.");

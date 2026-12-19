@@ -14,9 +14,10 @@ The Epic on FHIR sandbox is a public test environment populated with **synthetic
    Don't add any create/update APIs; ChartBridge v1 is read-only.
 4. **Redirect URI:** `http://127.0.0.1:4123/callback` (it must exactly match `EPIC_REDIRECT_URI`).
 5. Register it as a **public client**. ChartBridge uses PKCE and never needs a client secret for Epic.
-6. Select **SMART on FHIR version R4** and save. Copy the **Non-Production Client ID**.
+6. Tick **Can Register Dynamic Clients** and choose the **JWT Bearer** grant type. This is how ChartBridge keeps access without you signing in every hour (see [Lasting access](#lasting-access) below). Epic doesn't allow this together with **Is Confidential Client**, so leave that unticked.
+7. Select **SMART on FHIR version R4**, then click **Save & Ready for Sandbox**. Copy the **Non-Production Client ID**.
 
-Changes to an Epic app can take a while to reach the sandbox. If the first login fails with an unknown-client error, wait and try again.
+Saving alone isn't enough: until the app is marked **Ready for Sandbox**, Epic rejects sign-in. Changes can then take up to about an hour to reach the sandbox. If login fails with an unknown-client or "something went wrong" error, wait and try again.
 
 ## 2. Configure ChartBridge
 
@@ -47,7 +48,21 @@ node dist/index.js auth epic
 
 ```bash
 node dist/index.js sync     # pull & cache records (encrypted at rest)
-node dist/index.js status   # see what is connected and when it last synced
+node dist/index.js status   # see what is connected, how access renews, and when it last synced
+```
+
+### Lasting access
+
+Epic doesn't give refresh tokens to public (PKCE) apps. Instead, when the app has **Can Register Dynamic Clients** ticked, the sign-in returns a one-time token with the `system/DynamicClient.register` scope. ChartBridge then, automatically:
+
+1. Generates an RSA key pair on this machine. The private key never leaves it and is stored inside the encrypted token vault.
+2. Registers the public key with Epic as a *dynamic client* for this install.
+3. Gets new access tokens with the JWT bearer grant (a short-lived RS384 assertion signed by that key) whenever the current one expires.
+
+This keeps working for the access period the patient chose on Epic's approval screen. When that period ends, ChartBridge asks you to run `auth epic` again. To check renewal right now:
+
+```bash
+node dist/index.js renew epic
 ```
 
 ## 4. Query from an MCP client
@@ -71,5 +86,7 @@ node dist/index.js logout all   # deletes stored tokens and the local cache
 | `SMART discovery failed (HTTP 404)` | `EPIC_FHIR_BASE_URL` is wrong. It must be the FHIR **R4** base. |
 | `State mismatch` | You opened an old login URL. Re-run `auth epic`. |
 | `did not include a patient context` | The app isn't patient-facing, or `launch/patient` wasn't granted. |
-| `No refresh token issued` | Your app registration doesn't allow refresh tokens. Re-run `auth epic` when the token expires. |
+| `dynamic client registration is not enabled` | Tick **Can Register Dynamic Clients** (JWT Bearer) on the app, click **Save & Ready for Sandbox**, wait up to an hour, then run `logout epic` and `auth epic` again. Until then, re-run `auth epic` when the token expires. |
+| `Could not set up lasting access` | Epic refused the registration. Check the app is not marked confidential and that the change has reached the sandbox, then sign in again. |
+| `session has expired. Run: chartbridge-mcp auth epic` | The access period the patient approved has ended (or the dynamic client was revoked). Sign in again. |
 | `Skipped <Resource>: scope not granted` | That API isn't enabled on your app, or the patient declined it. |
