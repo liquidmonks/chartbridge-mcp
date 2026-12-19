@@ -53,6 +53,9 @@ export class GoogleHealthAdapter implements HealthDataAdapter {
           warnings.push(`Skipped ${dataType}: API returned HTTP ${err.status}`);
           continue;
         }
+        if (err instanceof GoogleHealthError) {
+          throw new GoogleHealthError(`${dataType}: ${err.message}`, err.status);
+        }
         throw err;
       }
     }

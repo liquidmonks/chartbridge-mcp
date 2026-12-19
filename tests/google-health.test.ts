@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { GoogleHealthClient, dataTypeField } from "../src/adapters/google-health/client.js";
+import { GoogleHealthClient, buildListFilter, dataTypeField } from "../src/adapters/google-health/client.js";
 import { GoogleHealthAdapter } from "../src/adapters/google-health/adapter.js";
 import { GOOGLE_HEALTH_READ_SCOPES, ROLLUP_ONLY_DATA_TYPES, isRollupOnly } from "../src/adapters/google-health/scopes.js";
 import { fixture, mockFetch, TEST_NOW } from "./helpers.js";
@@ -21,7 +21,7 @@ describe("Google Health v4 client", () => {
     const url = new URL(calls[0]!.url);
     expect(url.origin).toBe("https://health.googleapis.com");
     expect(url.pathname).toBe("/v4/users/me/dataTypes/heart-rate/dataPoints");
-    expect(url.searchParams.get("filter")).toContain('heartRate.sample_time.physical_time >= "2026-12-01T00:00:00.000Z"');
+    expect(url.searchParams.get("filter")).toContain('heart_rate.sample_time.physical_time >= "2026-12-01T00:00:00.000Z"');
     expect(calls[0]!.method).toBe("GET");
   });
 
@@ -107,5 +107,17 @@ describe("GoogleHealthAdapter", () => {
     expect(records.vitals.map((v) => v.type)).toEqual(["sleep"]);
     expect(calls).toHaveLength(1);
     expect(warnings.length).toBe(5);
+  });
+});
+
+describe("buildListFilter", () => {
+  const range = { start: new Date("2026-12-01T00:00:00Z"), end: new Date("2026-12-08T00:00:00Z") };
+  it("uses snake_case and the correct time field per record type", () => {
+    expect(buildListFilter("daily-resting-heart-rate", range)).toBe(
+      'daily_resting_heart_rate.date >= "2026-12-01" AND daily_resting_heart_rate.date < "2026-12-08"',
+    );
+    expect(buildListFilter("sleep", range)).toContain("sleep.interval.end_time >=");
+    expect(buildListFilter("steps", range)).toContain("steps.interval.start_time >=");
+    expect(buildListFilter("weight", range)).toContain("weight.sample_time.physical_time >=");
   });
 });

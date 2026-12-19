@@ -50,6 +50,33 @@ export function dataTypeField(dataType: string): string {
   return dataType.replace(/-([a-z0-9])/g, (_, c: string) => c.toUpperCase());
 }
 
+/** Filter expressions use snake_case field names (e.g. heart_rate), unlike JSON payloads. */
+export function dataTypeFilterField(dataType: string): string {
+  return dataType.replace(/-/g, "_");
+}
+
+/** Builds the list filter: sample types use sample_time, daily types use date, sleep uses end_time. */
+export function buildListFilter(dataType: string, range: { start: Date; end: Date }): string {
+  const field = dataTypeFilterField(dataType);
+  let path: string;
+  let lo: string;
+  let hi: string;
+  if (dataType.startsWith("daily-")) {
+    path = `${field}.date`;
+    lo = range.start.toISOString().slice(0, 10);
+    hi = range.end.toISOString().slice(0, 10);
+  } else {
+    path = ["heart-rate", "oxygen-saturation", "weight"].includes(dataType)
+      ? `${field}.sample_time.physical_time`
+      : dataType === "sleep"
+        ? `${field}.interval.end_time`
+        : `${field}.interval.start_time`;
+    lo = range.start.toISOString();
+    hi = range.end.toISOString();
+  }
+  return `${path} >= "${lo}" AND ${path} < "${hi}"`;
+}
+
 /**
  * Extracts Google's structured API error (`error.status` / `error.message`) for diagnostics.
  * These describe the request, never user health data; capped in length and control chars stripped.
@@ -117,14 +144,7 @@ export class GoogleHealthClient {
     if (isRollupOnly(dataType)) {
       throw new GoogleHealthError(`"${dataType}" is rollup-only; use dailyRollUp instead of list`);
     }
-    const field = dataTypeField(dataType);
-    // Sample types filter on sample_time; interval/session types filter on interval.
-    const timeField = ["heart-rate", "oxygen-saturation", "weight"].includes(dataType)
-      ? "sample_time.physical_time"
-      : "interval.start_time";
-    const filter =
-      `${field}.${timeField} >= "${range.start.toISOString()}" AND ` +
-      `${field}.${timeField} < "${range.end.toISOString()}"`;
+    const filter = buildListFilter(dataType, range);
 
     const out: DataPoint[] = [];
     let pageToken: string | undefined;
