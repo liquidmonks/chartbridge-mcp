@@ -1,0 +1,8 @@
+{
+  "resourceType": "Patient",
+  "id": "synthetic-patient-001",
+  "meta": { "lastUpdated": "2026-12-01T00:00:00Z" },
+  "name": [{ "use": "official", "family": "Fixture", "given": ["Alex", "Synthetic"] }],
+  "gender": "other",
+  "birthDate": "1980-01-01"
+}

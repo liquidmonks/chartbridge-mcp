@@ -1,0 +1,57 @@
+{
+  "name": "chartbridge-mcp",
+  "version": "0.1.0",
+  "description": "Local-first, read-only MCP server bridging patient-authorized Epic SMART on FHIR R4 records and Google Health API v4 data. By Liquid Monks.",
+  "license": "MIT",
+  "author": "Liquid Monks",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/liquidmonks/chartbridge-mcp.git"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "smart-on-fhir",
+    "fhir-r4",
+    "epic",
+    "google-health",
+    "local-first"
+  ],
+  "bin": {
+    "chartbridge-mcp": "dist/index.js"
+  },
+  "main": "dist/index.js",
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    "SECURITY.md"
+  ],
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json && node scripts/copy-assets.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "start": "node dist/index.js serve",
+    "check": "npm run typecheck && npm run lint && npm test"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "better-sqlite3": "^13.2.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/better-sqlite3": "^9.6.0",
+    "@types/node": "^22.19.0",
+    "eslint": "^10.17.0",
+    "typescript": "~5.9.3",
+    "typescript-eslint": "^8.76.0",
+    "vitest": "^5.1.2"
+  }
+}

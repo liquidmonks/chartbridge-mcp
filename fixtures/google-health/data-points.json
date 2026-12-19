@@ -1,0 +1,35 @@
+{
+  "_comment": "SYNTHETIC FIXTURE. Fabricated Google Health API v4 list responses keyed by data type.",
+  "heart-rate": {
+    "dataPoints": [
+      { "heartRate": { "sampleTime": { "physicalTime": "2026-12-14T07:00:00Z" }, "beatsPerMinute": 61 } },
+      { "heartRate": { "sampleTime": { "physicalTime": "2026-12-14T12:00:00Z" }, "beatsPerMinute": 74 } }
+    ]
+  },
+  "daily-resting-heart-rate": {
+    "dataPoints": [
+      { "dailyRestingHeartRate": { "date": { "year": 2026, "month": 12, "day": 13 }, "beatsPerMinute": 58 } }
+    ]
+  },
+  "oxygen-saturation": {
+    "dataPoints": [
+      { "oxygenSaturation": { "sampleTime": { "physicalTime": "2026-12-14T03:00:00Z" }, "percentage": 97.5 } }
+    ]
+  },
+  "weight": {
+    "dataPoints": [
+      { "name": "users/me/dataTypes/weight/dataPoints/syn-weight-1", "weight": { "sampleTime": { "physicalTime": "2026-12-12T08:00:00Z" }, "weightGrams": 72300 } }
+    ]
+  },
+  "sleep": {
+    "dataPoints": [
+      { "name": "users/me/dataTypes/sleep/dataPoints/syn-sleep-1", "sleep": { "interval": { "startTime": "2026-12-13T23:15:00Z", "endTime": "2026-12-14T06:45:00Z" } } }
+    ]
+  },
+  "steps": {
+    "dataPoints": [
+      { "steps": { "interval": { "startTime": "2026-12-14T00:00:00Z", "endTime": "2026-12-15T00:00:00Z" }, "count": "8421" } },
+      { "unknownFutureType": { "foo": 1 } }
+    ]
+  }
+}

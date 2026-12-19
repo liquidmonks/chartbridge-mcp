@@ -1,0 +1,110 @@
+/**
+ * Runtime configuration, loaded exclusively from environment variables (optionally via a
+ * local `.env` file that is git-ignored). Nothing here has a hardcoded secret: client IDs,
+ * client secrets and endpoints are supplied by the user (bring-your-own OAuth).
+ */
+import { existsSync } from "node:fs";
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
+import { z } from "zod";
+
+const boolish = z
+  .enum(["true", "false", "1", "0", "on", "off", "yes", "no"])
+  .transform((v) => ["true", "1", "on", "yes"].includes(v));
+
+const optionalUrl = z
+  .string()
+  .trim()
+  .transform((v) => (v === "" ? undefined : v))
+  .pipe(z.url().optional())
+  .optional();
+
+const optionalString = z
+  .string()
+  .trim()
+  .transform((v) => (v === "" ? undefined : v))
+  .optional();
+
+const EnvSchema = z.object({
+  CHARTBRIDGE_DATA_DIR: optionalString,
+  CHARTBRIDGE_VAULT_KEY: optionalString,
+  CHARTBRIDGE_CACHE_TTL_HOURS: z.coerce.number().positive().max(24 * 365).default(24),
+  CHARTBRIDGE_CACHE_ENCRYPTION: boolish.default(true),
+  CHARTBRIDGE_LOG_LEVEL: z.enum(["debug", "info", "warn", "error"]).default("info"),
+
+  EPIC_FHIR_BASE_URL: optionalUrl,
+  EPIC_CLIENT_ID: optionalString,
+  EPIC_REDIRECT_URI: optionalUrl.default("http://127.0.0.1:4123/callback"),
+
+  GOOGLE_CLIENT_ID: optionalString,
+  GOOGLE_CLIENT_SECRET: optionalString,
+  GOOGLE_REDIRECT_URI: optionalUrl.default("http://127.0.0.1:4124/callback"),
+});
+
+export interface EpicConfig {
+  fhirBaseUrl: string;
+  clientId: string;
+  redirectUri: string;
+}
+
+export interface GoogleConfig {
+  clientId: string;
+  /** Google "Desktop app" OAuth clients issue a client secret that is not truly confidential. */
+  clientSecret: string | undefined;
+  redirectUri: string;
+}
+
+export interface AppConfig {
+  dataDir: string;
+  vaultKeyPassphrase: string | undefined;
+  cacheTtlHours: number;
+  cacheEncryption: boolean;
+  logLevel: "debug" | "info" | "warn" | "error";
+  epic: EpicConfig | undefined;
+  google: GoogleConfig | undefined;
+}
+
+export function defaultDataDir(): string {
+  return join(homedir(), ".chartbridge-mcp");
+}
+
+/**
+ * Load a `.env` file (Node 22 built-in, no dependency). Uses `CHARTBRIDGE_ENV_FILE` when set
+ * (useful because AI clients launch servers from unpredictable working directories),
+ * otherwise `.env` in the current working directory if present.
+ */
+export function loadDotEnv(path = process.env.CHARTBRIDGE_ENV_FILE ?? resolve(process.cwd(), ".env")): void {
+  if (existsSync(path)) {
+    process.loadEnvFile(path);
+  } else if (process.env.CHARTBRIDGE_ENV_FILE) {
+    throw new Error("CHARTBRIDGE_ENV_FILE points to a file that does not exist");
+  }
+}
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
+  const parsed = EnvSchema.safeParse(env);
+  if (!parsed.success) {
+    const fields = parsed.error.issues.map((i) => i.path.join(".")).join(", ");
+    throw new Error(`Invalid configuration in environment variables: ${fields}`);
+  }
+  const e = parsed.data;
+
+  const epic =
+    e.EPIC_FHIR_BASE_URL && e.EPIC_CLIENT_ID
+      ? { fhirBaseUrl: e.EPIC_FHIR_BASE_URL, clientId: e.EPIC_CLIENT_ID, redirectUri: e.EPIC_REDIRECT_URI! }
+      : undefined;
+
+  const google = e.GOOGLE_CLIENT_ID
+    ? { clientId: e.GOOGLE_CLIENT_ID, clientSecret: e.GOOGLE_CLIENT_SECRET, redirectUri: e.GOOGLE_REDIRECT_URI! }
+    : undefined;
+
+  return {
+    dataDir: e.CHARTBRIDGE_DATA_DIR ? resolve(e.CHARTBRIDGE_DATA_DIR) : defaultDataDir(),
+    vaultKeyPassphrase: e.CHARTBRIDGE_VAULT_KEY,
+    cacheTtlHours: e.CHARTBRIDGE_CACHE_TTL_HOURS,
+    cacheEncryption: e.CHARTBRIDGE_CACHE_ENCRYPTION,
+    logLevel: e.CHARTBRIDGE_LOG_LEVEL,
+    epic,
+    google,
+  };
+}

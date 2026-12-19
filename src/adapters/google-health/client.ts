@@ -1,0 +1,142 @@
+/**
+ * Google Health API v4 REST client (read-only).
+ *
+ *   GET  /v4/users/me/dataTypes/{dataType}/dataPoints          (list)
+ *   POST /v4/users/me/dataTypes/{dataType}/dataPoints:dailyRollUp  (read-only aggregate query)
+ *
+ * `:dailyRollUp` uses POST for its query body but does not mutate data. No create, patch,
+ * or batchDelete methods are implemented.
+ */
+import { z } from "zod";
+import type { FetchLike } from "../../auth/oauth.js";
+import { GOOGLE_HEALTH_API_BASE, isRollupOnly } from "./scopes.js";
+
+export class GoogleHealthError extends Error {
+  constructor(
+    message: string,
+    readonly status?: number,
+  ) {
+    super(message);
+    this.name = "GoogleHealthError";
+  }
+}
+
+/** Loose schema: each DataPoint carries exactly one data-type-specific union field. */
+export const DataPointSchema = z
+  .object({
+    name: z.string().optional(),
+    dataSource: z.record(z.string(), z.unknown()).optional(),
+  })
+  .catchall(z.unknown());
+
+export type DataPoint = z.infer<typeof DataPointSchema>;
+
+const ListResponseSchema = z.object({
+  dataPoints: z.array(DataPointSchema).optional().default([]),
+  nextPageToken: z.string().optional(),
+});
+
+const RollupResponseSchema = z
+  .object({
+    rollupDataPoints: z.array(z.record(z.string(), z.unknown())).optional().default([]),
+    nextPageToken: z.string().optional(),
+  })
+  .passthrough();
+
+const DATA_TYPE_PATTERN = /^[a-z][a-z0-9-]{1,63}$/;
+
+/** Converts kebab-case data type IDs to the camelCase field used in filters/payloads. */
+export function dataTypeField(dataType: string): string {
+  return dataType.replace(/-([a-z0-9])/g, (_, c: string) => c.toUpperCase());
+}
+
+export interface GoogleHealthClientOptions {
+  getAccessToken: () => Promise<string>;
+  fetchImpl?: FetchLike;
+  baseUrl?: string;
+  maxPages?: number;
+  timeoutMs?: number;
+}
+
+export class GoogleHealthClient {
+  private readonly baseUrl: string;
+  private readonly fetchImpl: FetchLike;
+  private readonly maxPages: number;
+  private readonly timeoutMs: number;
+
+  constructor(private readonly opts: GoogleHealthClientOptions) {
+    this.baseUrl = opts.baseUrl ?? GOOGLE_HEALTH_API_BASE;
+    this.fetchImpl = opts.fetchImpl ?? fetch;
+    this.maxPages = opts.maxPages ?? 10;
+    this.timeoutMs = opts.timeoutMs ?? 30_000;
+  }
+
+  private parent(dataType: string): string {
+    if (!DATA_TYPE_PATTERN.test(dataType)) throw new GoogleHealthError(`Invalid data type: ${dataType}`);
+    return `users/me/dataTypes/${dataType}/dataPoints`;
+  }
+
+  private async request(url: string, init: RequestInit): Promise<unknown> {
+    const token = await this.opts.getAccessToken();
+    const res = await this.fetchImpl(url, {
+      ...init,
+      headers: { ...(init.headers ?? {}), Accept: "application/json", Authorization: `Bearer ${token}` },
+      redirect: "error",
+      signal: AbortSignal.timeout(this.timeoutMs),
+    });
+    if (!res.ok) throw new GoogleHealthError(`Google Health API request failed (HTTP ${res.status})`, res.status);
+    return res.json();
+  }
+
+  /**
+   * List raw data points for a data type within [start, end). Refuses rollup-only types.
+   */
+  async listDataPoints(dataType: string, range: { start: Date; end: Date }): Promise<DataPoint[]> {
+    if (isRollupOnly(dataType)) {
+      throw new GoogleHealthError(`"${dataType}" is rollup-only; use dailyRollUp instead of list`);
+    }
+    const field = dataTypeField(dataType);
+    // Sample types filter on sample_time; interval/session types filter on interval.
+    const timeField = ["heart-rate", "oxygen-saturation", "weight"].includes(dataType)
+      ? "sample_time.physical_time"
+      : "interval.start_time";
+    const filter =
+      `${field}.${timeField} >= "${range.start.toISOString()}" AND ` +
+      `${field}.${timeField} < "${range.end.toISOString()}"`;
+
+    const out: DataPoint[] = [];
+    let pageToken: string | undefined;
+    let pages = 0;
+    do {
+      const url = new URL(this.parent(dataType), this.baseUrl);
+      url.searchParams.set("filter", filter);
+      if (pageToken) url.searchParams.set("pageToken", pageToken);
+      const parsed = ListResponseSchema.safeParse(await this.request(url.toString(), { method: "GET" }));
+      if (!parsed.success) throw new GoogleHealthError(`Unexpected list response for ${dataType}`);
+      out.push(...parsed.data.dataPoints);
+      pageToken = parsed.data.nextPageToken;
+      pages++;
+    } while (pageToken && pages < this.maxPages);
+    return out;
+  }
+
+  /**
+   * Daily aggregate query; the only supported path for rollup-only data types.
+   * Request body follows the v4 civil-date range shape; verify against the live discovery
+   * document (https://health.googleapis.com/$discovery/rest?version=v4) when extending.
+   */
+  async dailyRollUp(dataType: string, range: { start: Date; end: Date }): Promise<Record<string, unknown>[]> {
+    const url = new URL(`${this.parent(dataType)}:dailyRollUp`, this.baseUrl);
+    const civil = (d: Date) => ({ year: d.getUTCFullYear(), month: d.getUTCMonth() + 1, day: d.getUTCDate() });
+    const body = { range: { start: { date: civil(range.start) }, end: { date: civil(range.end) } } };
+    const parsed = RollupResponseSchema.safeParse(
+      await this.request(url.toString(), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      }),
+    );
+    if (!parsed.success) throw new GoogleHealthError(`Unexpected rollup response for ${dataType}`);
+    return parsed.data.rollupDataPoints;
+  }
+}

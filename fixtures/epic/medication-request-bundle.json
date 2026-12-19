@@ -1,0 +1,52 @@
+{
+  "resourceType": "Bundle",
+  "type": "searchset",
+  "total": 2,
+  "entry": [
+    {
+      "fullUrl": "https://fhir.example.test/api/FHIR/R4/MedicationRequest/syn-med-1",
+      "resource": {
+        "resourceType": "MedicationRequest",
+        "id": "syn-med-1",
+        "status": "active",
+        "intent": "order",
+        "medicationCodeableConcept": {
+          "coding": [{ "system": "http://www.nlm.nih.gov/research/umls/rxnorm", "code": "314076", "display": "lisinopril 10 MG Oral Tablet" }],
+          "text": "Lisinopril 10 mg tablet"
+        },
+        "authoredOn": "2026-03-15",
+        "requester": { "display": "Dr. Example Clinician (synthetic)" },
+        "dosageInstruction": [
+          {
+            "text": "Take 1 tablet by mouth once daily",
+            "timing": { "repeat": { "frequency": 1, "period": 1, "periodUnit": "d" } },
+            "route": { "text": "Oral" },
+            "doseAndRate": [{ "doseQuantity": { "value": 1, "unit": "tablet" } }]
+          }
+        ]
+      },
+      "search": { "mode": "match" }
+    },
+    {
+      "fullUrl": "https://fhir.example.test/api/FHIR/R4/MedicationRequest/syn-med-2",
+      "resource": {
+        "resourceType": "MedicationRequest",
+        "id": "syn-med-2",
+        "status": "completed",
+        "intent": "order",
+        "medicationCodeableConcept": { "text": "Amoxicillin 500 mg capsule" },
+        "authoredOn": "2025-11-02",
+        "requester": { "display": "Dr. Example Clinician (synthetic)" },
+        "dosageInstruction": [{ "text": "Take 1 capsule three times daily for 10 days" }]
+      },
+      "search": { "mode": "match" }
+    },
+    {
+      "resource": {
+        "resourceType": "OperationOutcome",
+        "id": "syn-oo-1"
+      },
+      "search": { "mode": "outcome" }
+    }
+  ]
+}
