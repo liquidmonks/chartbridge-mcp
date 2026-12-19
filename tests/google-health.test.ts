@@ -25,6 +25,18 @@ describe("Google Health v4 client", () => {
     expect(calls[0]!.method).toBe("GET");
   });
 
+  it("includes Google's structured error status/message (no body data) in failures", async () => {
+    const fetchImpl = (async () =>
+      new Response(JSON.stringify({ error: { status: "FAILED_PRECONDITION", message: "The account is not linked to Google Health.", details: [{ secret: "x" }] } }), {
+        status: 400,
+        headers: { "Content-Type": "application/json" },
+      })) as unknown as typeof fetch;
+    const client = new GoogleHealthClient({ getAccessToken: token, fetchImpl });
+    await expect(client.listDataPoints("steps", { start: TEST_NOW, end: TEST_NOW })).rejects.toThrow(
+      /HTTP 400\): FAILED_PRECONDITION The account is not linked to Google Health\./,
+    );
+  });
+
   it("refuses :list for every rollup-only data type without calling the network", async () => {
     const { fetch, calls } = mockFetch([]);
     const client = new GoogleHealthClient({ getAccessToken: token, fetchImpl: fetch });

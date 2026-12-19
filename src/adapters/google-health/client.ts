@@ -50,6 +50,23 @@ export function dataTypeField(dataType: string): string {
   return dataType.replace(/-([a-z0-9])/g, (_, c: string) => c.toUpperCase());
 }
 
+/**
+ * Extracts Google's structured API error (`error.status` / `error.message`) for diagnostics.
+ * These describe the request, never user health data; capped in length and control chars stripped.
+ */
+async function safeErrorDetail(res: Response): Promise<string> {
+  try {
+    const body = (await res.json()) as { error?: { status?: unknown; message?: unknown } };
+    const status = typeof body.error?.status === "string" ? body.error.status : "";
+    const message = typeof body.error?.message === "string" ? body.error.message : "";
+    // eslint-disable-next-line no-control-regex
+    const text = `${status} ${message}`.replace(/[\u0000-\u001f]+/g, " ").trim().slice(0, 300);
+    return text ? `: ${text}` : "";
+  } catch {
+    return "";
+  }
+}
+
 export interface GoogleHealthClientOptions {
   getAccessToken: () => Promise<string>;
   fetchImpl?: FetchLike;
@@ -84,7 +101,12 @@ export class GoogleHealthClient {
       redirect: "error",
       signal: AbortSignal.timeout(this.timeoutMs),
     });
-    if (!res.ok) throw new GoogleHealthError(`Google Health API request failed (HTTP ${res.status})`, res.status);
+    if (!res.ok) {
+      throw new GoogleHealthError(
+        `Google Health API request failed (HTTP ${res.status})${await safeErrorDetail(res)}`,
+        res.status,
+      );
+    }
     return res.json();
   }
 
