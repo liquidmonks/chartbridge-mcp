@@ -19,7 +19,7 @@ import { loginEpic, loginGoogle, renewAccessToken, renewalMode } from "./auth/fl
 import { EncryptedFileTokenStore, type ProviderId } from "./auth/token-store.js";
 import { resolveVaultKey } from "./security/vault-key.js";
 import { HealthCache } from "./storage/db.js";
-import { buildAdapters, syncAll } from "./sync/sync.js";
+import { buildAdapters, syncAll, syncGoogleLive } from "./sync/sync.js";
 import { startHttp, startStdio } from "./mcp/server.js";
 
 const USAGE = `ChartBridge MCP (by Liquid Monks) — local-first, read-only health records MCP server
@@ -188,6 +188,32 @@ async function main(argv: string[]): Promise<void> {
         if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error("Invalid --port");
         const extraAllowedHosts = config.publicHost ? [config.publicHost] : [];
         const extraAllowedOrigins = config.publicHost ? [`https://${config.publicHost}`, `http://${config.publicHost}`] : [];
+        let syncInFlight = false;
+        const runLiveSync = async () => {
+          if (syncInFlight) return [];
+          syncInFlight = true;
+          try {
+            const s = await syncGoogleLive(config, store, cache, log);
+            return s ? [s] : [];
+          } finally {
+            syncInFlight = false;
+          }
+        };
+        let autoTimer: ReturnType<typeof setInterval> | undefined;
+        if (config.autoSyncSeconds > 0 && config.google) {
+          autoTimer = setInterval(() => {
+            void runLiveSync();
+          }, config.autoSyncSeconds * 1000);
+          autoTimer.unref();
+          // Kick off one fast live refresh right away so today's vitals are fresh on boot.
+          void runLiveSync();
+        }
+        process.on("SIGINT", () => {
+          if (autoTimer) clearInterval(autoTimer);
+        });
+        process.on("SIGTERM", () => {
+          if (autoTimer) clearInterval(autoTimer);
+        });
         await startHttp(ctx, log, {
           host: values.host!,
           port,
@@ -196,6 +222,8 @@ async function main(argv: string[]): Promise<void> {
           extraAllowedOrigins,
           authToken: config.httpAuthToken,
           publicBaseUrl: config.publicHost ? `https://${config.publicHost}` : undefined,
+          autoSyncSeconds: config.google ? config.autoSyncSeconds : 0,
+          onLiveSync: runLiveSync,
           onSync: async () => syncAll(await buildAdapters(config, store), cache, log),
         });
         const displayBase = config.publicHost ? `https://${config.publicHost}` : `http://${values.host}:${port}`;

@@ -416,3 +416,88 @@ export function runTool(name: ToolName, ctx: ToolContext, rawArgs: unknown): unk
   const handler = handlers[name] as (c: ToolContext, a: unknown) => unknown;
   return handler(ctx, parsed.data);
 }
+
+/**
+ * Computes a Pixel-Watch / Google-Health-style "Live Today" snapshot in the viewer's local timezone:
+ * latest heart rate + today's intraday HR curve, today's total steps + 24 hourly step bars,
+ * plus today's calories, active minutes, floors, SpO2, resting HR, and latest sleep.
+ */
+export function buildLiveVitalsSnapshot(ctx: ToolContext, tzOffsetMinutes = 0, autoSyncSeconds = 0) {
+  const now = ctx.now?.() ?? new Date();
+  const clampedOffset = Math.max(-840, Math.min(840, Math.trunc(tzOffsetMinutes)));
+  const localDayKey = (iso: string): string => {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso;
+    const ms = Date.parse(iso);
+    if (Number.isNaN(ms)) return iso.slice(0, 10);
+    return new Date(ms - clampedOffset * 60_000).toISOString().slice(0, 10);
+  };
+  const localHour = (iso: string): number | undefined => {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) return undefined;
+    const ms = Date.parse(iso);
+    if (Number.isNaN(ms)) return undefined;
+    return new Date(ms - clampedOffset * 60_000).getUTCHours();
+  };
+
+  const today = localDayKey(now.toISOString());
+  const vitals = ctx.reader
+    .getAll()
+    .vitals.filter((v) => v.attribution.source === "google-health" && v.value !== undefined)
+    .sort((a, b) => Date.parse(b.effectiveDate) - Date.parse(a.effectiveDate));
+
+  const hrAll = vitals.filter((v) => v.type === "heart-rate");
+  const latestHr = hrAll[0];
+  const todayHrRaw = hrAll
+    .filter((v) => localDayKey(v.effectiveDate) === today)
+    .sort((a, b) => Date.parse(a.effectiveDate) - Date.parse(b.effectiveDate));
+
+  const hrValues = todayHrRaw.map((v) => v.value!);
+  const todayHeartRate = {
+    count: hrValues.length,
+    min: hrValues.length ? Math.round(Math.min(...hrValues)) : null,
+    max: hrValues.length ? Math.round(Math.max(...hrValues)) : null,
+    avg: hrValues.length ? Math.round(hrValues.reduce((s, x) => s + x, 0) / hrValues.length) : null,
+    points: todayHrRaw.slice(-120).map((v) => ({ time: v.effectiveDate, value: Math.round(v.value!) })),
+  };
+
+  const todayStepsRaw = vitals.filter((v) => v.type === "steps" && localDayKey(v.effectiveDate) === today);
+  const hourly = Array.from({ length: 24 }, (_, hour) => ({ hour, steps: 0 }));
+  let todayStepsTotal = 0;
+  for (const s of todayStepsRaw) {
+    todayStepsTotal += s.value!;
+    const h = localHour(s.effectiveDate);
+    if (h !== undefined) hourly[h]!.steps += Math.round(s.value!);
+  }
+
+  const sumToday = (type: string): number | null => {
+    const matches = vitals.filter((v) => v.type === type && localDayKey(v.effectiveDate) === today);
+    if (matches.length === 0) return null;
+    return Math.round(matches.reduce((acc, x) => acc + x.value!, 0));
+  };
+  const latestOf = (type: string) => {
+    const item = vitals.find((v) => v.type === type);
+    return item ? { value: Math.round(item.value! * 10) / 10, unit: item.unit ?? "", timestamp: item.effectiveDate } : null;
+  };
+
+  const googleSync = ctx.reader.syncStates().find((s) => s.source === "google-health");
+  return {
+    generatedAt: now.toISOString(),
+    today,
+    autoSyncSeconds,
+    lastSyncAt: googleSync?.lastSyncAt ?? null,
+    latestHeartRate: latestHr
+      ? { value: Math.round(latestHr.value!), unit: latestHr.unit ?? "beats/min", timestamp: latestHr.effectiveDate }
+      : null,
+    todayHeartRate,
+    todaySteps: {
+      total: Math.round(todayStepsTotal),
+      goal: 10_000,
+      hourly,
+    },
+    todayCalories: sumToday("calories"),
+    todayActiveMinutes: sumToday("active-minutes"),
+    todayFloors: sumToday("floors"),
+    latestRestingHr: latestOf("resting-heart-rate"),
+    latestSpo2: latestOf("spo2"),
+    latestSleep: latestOf("sleep"),
+  };
+}

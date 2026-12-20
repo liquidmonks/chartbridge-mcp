@@ -11,7 +11,7 @@ import type { Logger } from "../logger.js";
 import { renderDashboardHtml, renderLoginHtml } from "../web/dashboard.js";
 import { allowedHostHeaders, allowedOrigins, assertBindHostAllowed, isAllowedHostHeader, isAllowedOrigin } from "./http-guard.js";
 import { safeErrorMessage } from "./sanitize.js";
-import { TOOL_METADATA, TOOL_NAMES, inputSchemas, runTool, type ToolContext } from "./tools.js";
+import { TOOL_METADATA, TOOL_NAMES, buildLiveVitalsSnapshot, inputSchemas, runTool, type ToolContext } from "./tools.js";
 
 export const SERVER_NAME = "chartbridge-mcp";
 export const SERVER_VERSION = "0.1.0";
@@ -190,8 +190,12 @@ export interface HttpOptions {
   authToken?: string;
   /** Optional public HTTPS base URL displayed in the dashboard when reverse-proxied. */
   publicBaseUrl?: string;
+  /** Interval in seconds for background Google Health live sync (0 = disabled). */
+  autoSyncSeconds?: number;
   maxBodyBytes?: number;
-  /** Optional callback triggered by POST /api/sync from the local dashboard. */
+  /** Optional fast live Google Health sync callback (POST /api/sync?mode=live). */
+  onLiveSync?: () => Promise<Array<{ source: string; ok: boolean; error?: string; counts?: Record<string, number>; warnings: string[] }>>;
+  /** Optional full sync callback triggered by POST /api/sync from the dashboard. */
   onSync?: () => Promise<Array<{ source: string; ok: boolean; error?: string; counts?: Record<string, number>; warnings: string[] }>>;
 }
 
@@ -334,11 +338,29 @@ export async function startHttp(ctx: ToolContext, log: Logger, opts: HttpOptions
     }
 
     // Read-only dashboard APIs & manual sync (all require auth when authToken is set).
-    if (url.pathname === "/api/overview" || url.pathname === "/api/records" || url.pathname === "/api/search" || url.pathname === "/api/sync") {
+    if (
+      url.pathname === "/api/live" ||
+      url.pathname === "/api/overview" ||
+      url.pathname === "/api/records" ||
+      url.pathname === "/api/search" ||
+      url.pathname === "/api/sync"
+    ) {
       if (!isAuthorizedRequest(req, authToken)) {
         res.writeHead(401, { "Content-Type": "application/json" }).end(JSON.stringify({ error: "Unauthorized" }));
         return;
       }
+    }
+
+    if (url.pathname === "/api/live") {
+      if (req.method !== "GET") {
+        res.writeHead(405, { Allow: "GET", "Content-Type": "application/json" }).end(JSON.stringify({ error: "Method not allowed" }));
+        return;
+      }
+      const rawTz = Number(url.searchParams.get("tzOffsetMinutes") ?? "0");
+      const tzOffset = Number.isFinite(rawTz) ? rawTz : 0;
+      const result = buildLiveVitalsSnapshot(ctx, tzOffset, opts.autoSyncSeconds ?? 0);
+      res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(result));
+      return;
     }
 
     if (url.pathname === "/api/overview") {
@@ -387,13 +409,15 @@ export async function startHttp(ctx: ToolContext, log: Logger, opts: HttpOptions
         res.writeHead(405, { Allow: "POST", "Content-Type": "application/json" }).end(JSON.stringify({ error: "Method not allowed" }));
         return;
       }
-      if (!opts.onSync) {
+      const liveMode = url.searchParams.get("mode") === "live";
+      const runner = liveMode && opts.onLiveSync ? opts.onLiveSync : opts.onSync;
+      if (!runner) {
         res.writeHead(501, { "Content-Type": "application/json" }).end(JSON.stringify({ error: "Sync is not wired in this mode" }));
         return;
       }
       try {
-        const summaries = await opts.onSync();
-        res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ summaries }));
+        const summaries = await runner();
+        res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ summaries, mode: liveMode ? "live" : "full" }));
       } catch (err) {
         log.warn("dashboard sync failed", { error: safeErrorMessage(err) });
         res.writeHead(500, { "Content-Type": "application/json" }).end(JSON.stringify({ error: "Sync failed" }));

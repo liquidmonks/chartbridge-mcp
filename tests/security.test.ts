@@ -116,6 +116,12 @@ describe("loopback HTTP transport", () => {
     expect(htmlRes.headers.get("content-security-policy")).toContain("default-src 'none'");
     expect(await htmlRes.text()).toContain("ChartBridge");
 
+    const liveRes = await fetch(`${base}/api/live?tzOffsetMinutes=0`);
+    expect(liveRes.status).toBe(200);
+    const live = (await liveRes.json()) as { latestHeartRate: { value: number } | null; todaySteps: { hourly: unknown[] } };
+    expect(live.latestHeartRate?.value).toBeGreaterThan(0);
+    expect(live.todaySteps.hourly).toHaveLength(24);
+
     const overviewRes = await fetch(`${base}/api/overview?days=30`);
     expect(overviewRes.status).toBe(200);
     const overview = (await overviewRes.json()) as { metrics: Array<{ type: string }> };

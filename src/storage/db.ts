@@ -134,6 +134,34 @@ export class HealthCache {
     tx();
   }
 
+  /** Incrementally upsert fresh records for a source without deleting older cached history. */
+  mergeSource(result: SyncResult): void {
+    const fetchedAt = new Date(this.now()).toISOString();
+    const expiresAt = this.now() + this.ttlMs;
+    const insert = this.db.prepare(
+      "INSERT OR REPLACE INTO records (id, source, category, payload, encrypted, fetched_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    );
+    const put = (category: RecordCategory, id: string, value: unknown) =>
+      insert.run(id, result.source, category, this.encode(result.source, category, id, value), this.encrypt ? 1 : 0, fetchedAt, expiresAt);
+
+    const tx = this.db.transaction(() => {
+      const r = result.records;
+      if (r.patient) put("patient", r.patient.id, r.patient);
+      for (const x of r.allergies) put("allergy", x.id, x);
+      for (const x of r.medications) put("medication", x.id, x);
+      for (const x of r.conditions) put("condition", x.id, x);
+      for (const x of r.immunizations) put("immunization", x.id, x);
+      for (const x of r.vitals) put("vital", x.id, x);
+      for (const x of r.notes) put("note", x.id, x);
+      this.db
+        .prepare(
+          "INSERT OR REPLACE INTO sync_state (source, last_sync_at, granted_scopes, warnings) VALUES (?, ?, ?, ?)",
+        )
+        .run(result.source, fetchedAt, JSON.stringify(result.grantedScopes), JSON.stringify(result.warnings));
+    });
+    tx();
+  }
+
   /** Delete expired rows. Returns number of rows removed. */
   prune(): number {
     return this.db.prepare("DELETE FROM records WHERE expires_at <= ?").run(this.now()).changes;
