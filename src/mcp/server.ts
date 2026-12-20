@@ -1,13 +1,14 @@
 /**
  * MCP server wiring (official @modelcontextprotocol/sdk) for stdio and loopback HTTP.
  */
+import { createHmac, timingSafeEqual } from "node:crypto";
 import { createServer as createHttpServer, type IncomingMessage, type Server as HttpServer } from "node:http";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { z } from "zod";
 import type { Logger } from "../logger.js";
-import { renderDashboardHtml } from "../web/dashboard.js";
+import { renderDashboardHtml, renderLoginHtml } from "../web/dashboard.js";
 import { allowedHostHeaders, allowedOrigins, assertBindHostAllowed, isAllowedHostHeader, isAllowedOrigin } from "./http-guard.js";
 import { safeErrorMessage } from "./sanitize.js";
 import { TOOL_METADATA, TOOL_NAMES, inputSchemas, runTool, type ToolContext } from "./tools.js";
@@ -181,11 +182,52 @@ export interface HttpOptions {
   host: string;
   port: number;
   allowNonLoopback?: boolean;
-  /** Extra Host header values permitted when explicitly overriding loopback. */
+  /** Extra Host header values permitted (e.g. reverse-proxied public domain). */
   extraAllowedHosts?: string[];
+  /** Extra Origin header values permitted when reverse-proxied behind HTTPS. */
+  extraAllowedOrigins?: string[];
+  /** Optional shared secret enabling Bearer, capability-URL, and session-cookie auth. */
+  authToken?: string;
+  /** Optional public HTTPS base URL displayed in the dashboard when reverse-proxied. */
+  publicBaseUrl?: string;
   maxBodyBytes?: number;
   /** Optional callback triggered by POST /api/sync from the local dashboard. */
   onSync?: () => Promise<Array<{ source: string; ok: boolean; error?: string; counts?: Record<string, number>; warnings: string[] }>>;
+}
+
+function safeEqual(a: string, b: string): boolean {
+  const ab = Buffer.from(a, "utf8");
+  const bb = Buffer.from(b, "utf8");
+  if (ab.length !== bb.length) return false;
+  return timingSafeEqual(ab, bb);
+}
+
+function sessionCookieValue(authToken: string): string {
+  return createHmac("sha256", authToken).update("chartbridge-dashboard-session-v1").digest("hex");
+}
+
+function parseCookies(header: string | undefined): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!header) return out;
+  for (const part of header.split(";")) {
+    const idx = part.indexOf("=");
+    if (idx <= 0) continue;
+    out[part.slice(0, idx).trim()] = part.slice(idx + 1).trim();
+  }
+  return out;
+}
+
+function isAuthorizedRequest(req: IncomingMessage, authToken: string | undefined, pathToken?: string): boolean {
+  if (!authToken) return true;
+  if (pathToken && safeEqual(pathToken, authToken)) return true;
+  const auth = req.headers.authorization;
+  if (typeof auth === "string" && auth.startsWith("Bearer ")) {
+    if (safeEqual(auth.slice(7).trim(), authToken)) return true;
+  }
+  const cookies = parseCookies(req.headers.cookie);
+  const sess = cookies.cb_session;
+  if (sess && safeEqual(sess, sessionCookieValue(authToken))) return true;
+  return false;
 }
 
 async function readJsonBody(req: IncomingMessage, limit: number): Promise<unknown> {
@@ -200,41 +242,103 @@ async function readJsonBody(req: IncomingMessage, limit: number): Promise<unknow
   return JSON.parse(Buffer.concat(chunks).toString("utf8"));
 }
 
+const DASHBOARD_CSP =
+  "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:;";
+
 /**
- * Stateless Streamable HTTP transport + local-only web dashboard on loopback.
- * A fresh MCP server/transport pair handles each `/mcp` request (recommended for stateless mode).
+ * Stateless Streamable HTTP transport + web dashboard on loopback (optionally behind a
+ * reverse proxy with Bearer / capability-URL / session-cookie authentication).
  */
 export async function startHttp(ctx: ToolContext, log: Logger, opts: HttpOptions): Promise<HttpServer> {
   assertBindHostAllowed(opts.host, Boolean(opts.allowNonLoopback), log);
   const maxBody = opts.maxBodyBytes ?? 1_000_000;
+  const authToken = opts.authToken;
 
   const httpServer = createHttpServer(async (req, res) => {
     const port = (httpServer.address() as { port: number }).port;
-    const extra = opts.extraAllowedHosts ?? [];
+    const extraHosts = opts.extraAllowedHosts ?? [];
+    const extraOrigins = opts.extraAllowedOrigins ?? [];
     res.setHeader("Cache-Control", "no-store");
     res.setHeader("X-Content-Type-Options", "nosniff");
 
-    if (!isAllowedHostHeader(req.headers.host, port, extra) || !isAllowedOrigin(req.headers.origin, port)) {
+    if (!isAllowedHostHeader(req.headers.host, port, extraHosts) || !isAllowedOrigin(req.headers.origin, port, extraOrigins)) {
       res.writeHead(403, { "Content-Type": "application/json" }).end(JSON.stringify({ error: "Forbidden host or origin" }));
       return;
     }
     const url = new URL(req.url ?? "/", "http://127.0.0.1");
 
-    // Local-only web browser dashboard & read-only JSON APIs (loopback guarded).
+    // Public unauthenticated health probe (zero PHI, zero counts).
+    if (url.pathname === "/healthz") {
+      res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ ok: true }));
+      return;
+    }
+
+    // Session login / logout endpoints when CHARTBRIDGE_HTTP_AUTH_TOKEN is configured.
+    if (url.pathname === "/api/login") {
+      if (req.method !== "POST") {
+        res.writeHead(405, { Allow: "POST", "Content-Type": "application/json" }).end(JSON.stringify({ error: "Method not allowed" }));
+        return;
+      }
+      if (!authToken) {
+        res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ ok: true }));
+        return;
+      }
+      let body: unknown;
+      try {
+        body = await readJsonBody(req, 16_384);
+      } catch {
+        res.writeHead(400, { "Content-Type": "application/json" }).end(JSON.stringify({ error: "Invalid JSON" }));
+        return;
+      }
+      const candidate = typeof (body as { token?: unknown } | undefined)?.token === "string"
+        ? (body as { token: string }).token
+        : "";
+      if (!safeEqual(candidate, authToken)) {
+        res.writeHead(401, { "Content-Type": "application/json" }).end(JSON.stringify({ error: "Unauthorized" }));
+        return;
+      }
+      const isHttps = req.headers["x-forwarded-proto"] === "https" || Boolean(opts.publicBaseUrl?.startsWith("https://"));
+      const cookie = `cb_session=${sessionCookieValue(authToken)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=2592000${isHttps ? "; Secure" : ""}`;
+      res.writeHead(200, { "Content-Type": "application/json", "Set-Cookie": cookie }).end(JSON.stringify({ ok: true }));
+      return;
+    }
+
+    if (url.pathname === "/api/logout") {
+      if (req.method !== "POST") {
+        res.writeHead(405, { Allow: "POST", "Content-Type": "application/json" }).end(JSON.stringify({ error: "Method not allowed" }));
+        return;
+      }
+      res
+        .writeHead(200, { "Content-Type": "application/json", "Set-Cookie": "cb_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0" })
+        .end(JSON.stringify({ ok: true }));
+      return;
+    }
+
+    // Web browser dashboard (shows sign-in gate when authToken is set and request is unauthenticated).
     if (url.pathname === "/" || url.pathname === "/index.html") {
       if (req.method !== "GET") {
         res.writeHead(405, { Allow: "GET", "Content-Type": "application/json" }).end(JSON.stringify({ error: "Method not allowed" }));
         return;
       }
-      const mcpUrl = `http://${opts.host}:${port}/mcp`;
+      if (!isAuthorizedRequest(req, authToken)) {
+        res
+          .writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": DASHBOARD_CSP })
+          .end(renderLoginHtml());
+        return;
+      }
+      const mcpUrl = `${opts.publicBaseUrl ?? `http://${opts.host}:${port}`}/mcp`;
       res
-        .writeHead(200, {
-          "Content-Type": "text/html; charset=utf-8",
-          "Content-Security-Policy":
-            "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:;",
-        })
+        .writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": DASHBOARD_CSP })
         .end(renderDashboardHtml(mcpUrl));
       return;
+    }
+
+    // Read-only dashboard APIs & manual sync (all require auth when authToken is set).
+    if (url.pathname === "/api/overview" || url.pathname === "/api/records" || url.pathname === "/api/search" || url.pathname === "/api/sync") {
+      if (!isAuthorizedRequest(req, authToken)) {
+        res.writeHead(401, { "Content-Type": "application/json" }).end(JSON.stringify({ error: "Unauthorized" }));
+        return;
+      }
     }
 
     if (url.pathname === "/api/overview") {
@@ -297,8 +401,17 @@ export async function startHttp(ctx: ToolContext, log: Logger, opts: HttpOptions
       return;
     }
 
-    if (url.pathname !== "/mcp") {
+    // MCP Streamable HTTP: supports `/mcp` (with Bearer header) and `/mcp/<token>` capability URL.
+    const isExactMcp = url.pathname === "/mcp";
+    const pathToken = url.pathname.startsWith("/mcp/") ? decodeURIComponent(url.pathname.slice(5)) : undefined;
+    if (!isExactMcp && (!pathToken || pathToken.includes("/"))) {
       res.writeHead(404, { "Content-Type": "application/json" }).end(JSON.stringify({ error: "Not found" }));
+      return;
+    }
+    if (!isAuthorizedRequest(req, authToken, pathToken)) {
+      res.writeHead(401, { "Content-Type": "application/json" }).end(
+        JSON.stringify({ jsonrpc: "2.0", error: { code: -32001, message: "Unauthorized" }, id: null }),
+      );
       return;
     }
     if (req.method !== "POST") {
@@ -324,8 +437,8 @@ export async function startHttp(ctx: ToolContext, log: Logger, opts: HttpOptions
       sessionIdGenerator: undefined,
       enableJsonResponse: true,
       enableDnsRebindingProtection: true,
-      allowedHosts: [...allowedHostHeaders(port), ...extra],
-      allowedOrigins: allowedOrigins(port),
+      allowedHosts: [...allowedHostHeaders(port), ...extraHosts],
+      allowedOrigins: [...allowedOrigins(port), ...extraOrigins],
     });
     res.on("close", () => {
       void transport.close();

@@ -31,6 +31,8 @@ const EnvSchema = z.object({
   CHARTBRIDGE_CACHE_TTL_HOURS: z.coerce.number().positive().max(24 * 365).default(24),
   CHARTBRIDGE_CACHE_ENCRYPTION: boolish.default(true),
   CHARTBRIDGE_LOG_LEVEL: z.enum(["debug", "info", "warn", "error"]).default("info"),
+  CHARTBRIDGE_HTTP_AUTH_TOKEN: optionalString,
+  CHARTBRIDGE_PUBLIC_HOST: optionalString,
 
   EPIC_FHIR_BASE_URL: optionalUrl,
   EPIC_CLIENT_ID: optionalString,
@@ -60,6 +62,8 @@ export interface AppConfig {
   cacheTtlHours: number;
   cacheEncryption: boolean;
   logLevel: "debug" | "info" | "warn" | "error";
+  httpAuthToken: string | undefined;
+  publicHost: string | undefined;
   epic: EpicConfig | undefined;
   google: GoogleConfig | undefined;
 }
@@ -104,6 +108,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     cacheTtlHours: e.CHARTBRIDGE_CACHE_TTL_HOURS,
     cacheEncryption: e.CHARTBRIDGE_CACHE_ENCRYPTION,
     logLevel: e.CHARTBRIDGE_LOG_LEVEL,
+    httpAuthToken: e.CHARTBRIDGE_HTTP_AUTH_TOKEN,
+    publicHost: e.CHARTBRIDGE_PUBLIC_HOST?.toLowerCase(),
     epic,
     google,
   };

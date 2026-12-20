@@ -26,7 +26,6 @@ export const ROLLUP_ONLY_DATA_TYPES = [
   "active-minutes",
   "calories-in-heart-rate-zone",
   "time-in-heart-rate-zone",
-  "daily-heart-rate-zones",
 ] as const;
 
 export type RollupOnlyDataType = (typeof ROLLUP_ONLY_DATA_TYPES)[number];
@@ -46,7 +45,8 @@ export const EXTRA_LIST_DATA_TYPES = [
   "distance",
   "exercise",
   "heart-rate-variability",
-  "respiratory-rate",
+  "daily-respiratory-rate",
+  "daily-heart-rate-zones",
   "body-fat",
 ] as const;
 

@@ -52,6 +52,7 @@ const DATA_TYPE_PATTERN = /^[a-z][a-z0-9-]{1,63}$/;
  */
 const SAMPLE_TYPES = new Set(["heart-rate", "oxygen-saturation", "weight", "body-fat", "blood-glucose", "height"]);
 const DAILY_TYPE = /^daily-/;
+const DATE_FILTER_TYPES = new Set(["heart-rate-variability"]);
 
 /** Data type ID in the snake_case form filters require (e.g. `daily_resting_heart_rate`). */
 export function filterField(dataType: string): string {
@@ -64,11 +65,16 @@ export function listFilter(dataType: string, range: { start: Date; end: Date }):
   let field: string;
   let lo: string;
   let hi: string;
-  if (DAILY_TYPE.test(dataType)) {
+  if (DAILY_TYPE.test(dataType) || DATE_FILTER_TYPES.has(dataType)) {
     // Daily summaries filter on a civil date; end is exclusive, so include today.
     field = `${f}.date`;
     lo = range.start.toISOString().slice(0, 10);
     hi = new Date(range.end.getTime() + 86_400_000).toISOString().slice(0, 10);
+  } else if (dataType === "exercise") {
+    // Exercise sessions filter on civil_start_time (ISO local datetime without trailing Z).
+    field = `${f}.interval.civil_start_time`;
+    lo = range.start.toISOString().slice(0, 19);
+    hi = range.end.toISOString().slice(0, 19);
   } else {
     if (SAMPLE_TYPES.has(dataType)) field = `${f}.sample_time.physical_time`;
     else if (dataType === "sleep") field = `${f}.interval.end_time`;

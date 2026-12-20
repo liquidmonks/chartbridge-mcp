@@ -81,7 +81,8 @@ const META: Record<VitalListDataType, { type: VitalType; label: string }> = {
   distance: { type: "distance", label: "Distance" },
   exercise: { type: "exercise", label: "Exercise session" },
   "heart-rate-variability": { type: "hrv", label: "Heart rate variability" },
-  "respiratory-rate": { type: "respiratory-rate", label: "Respiratory rate" },
+  "daily-respiratory-rate": { type: "respiratory-rate", label: "Respiratory rate" },
+  "daily-heart-rate-zones": { type: "heart-rate-zone", label: "Daily HR zones" },
   "body-fat": { type: "body-fat", label: "Body fat" },
 };
 
@@ -91,7 +92,6 @@ const ROLLUP_META: Record<RollupOnlyDataType, { type: VitalType; label: string; 
   "active-minutes": { type: "active-minutes", label: "Active minutes", unit: "min" },
   "calories-in-heart-rate-zone": { type: "heart-rate-zone", label: "Calories in HR zones", unit: "kcal" },
   "time-in-heart-rate-zone": { type: "heart-rate-zone", label: "Time in HR zones", unit: "min" },
-  "daily-heart-rate-zones": { type: "heart-rate-zone", label: "Daily HR zones", unit: "min" },
 };
 
 export function mapDataPoint(dataType: VitalListDataType, dp: DataPoint, fetchedAt: string): Vital | undefined {
@@ -104,6 +104,7 @@ export function mapDataPoint(dataType: VitalListDataType, dp: DataPoint, fetched
   let unit: string | undefined;
   let effectiveDate: string | undefined;
   let effectiveEnd: string | undefined;
+  let components: VitalComponent[] | undefined;
 
   switch (dataType) {
     case "heart-rate":
@@ -134,15 +135,43 @@ export function mapDataPoint(dataType: VitalListDataType, dp: DataPoint, fetched
       effectiveDate = sampleTime(payload);
       break;
     case "heart-rate-variability":
-      value = num(payload, "rootMeanSquareOfSuccessiveDifferencesMilliseconds", "rmssdMs", "milliseconds", "ms");
+      value = num(payload, "rootMeanSquareOfSuccessiveDifferencesMilliseconds", "dailyRmssd", "rmssdMs", "milliseconds", "ms");
       unit = "ms";
-      effectiveDate = sampleTime(payload) ?? interval(payload).start;
+      effectiveDate = civilDate(payload.date) ?? sampleTime(payload) ?? interval(payload).start;
       break;
-    case "respiratory-rate":
-      value = num(payload, "breathsPerMinute", "rate");
+    case "daily-respiratory-rate":
+      value = num(payload, "breathsPerMinute", "fullSleepSummaryBreathsPerMinute", "rate");
       unit = "breaths/min";
-      effectiveDate = sampleTime(payload) ?? interval(payload).start ?? civilDate(payload.date);
+      effectiveDate = civilDate(payload.date) ?? sampleTime(payload) ?? interval(payload).start;
       break;
+    case "daily-heart-rate-zones": {
+      effectiveDate = civilDate(payload.date);
+      const zonesRaw = Array.isArray(payload.heartRateZones)
+        ? payload.heartRateZones
+        : Array.isArray(payload.zones)
+          ? payload.zones
+          : undefined;
+      if (zonesRaw && zonesRaw.length > 0) {
+        const mapped: VitalComponent[] = [];
+        for (const zItem of zonesRaw) {
+          if (!isObj(zItem)) continue;
+          const zLabel =
+            typeof zItem.heartRateZoneType === "string"
+              ? zItem.heartRateZoneType
+              : typeof zItem.zone === "string"
+                ? zItem.zone
+                : "zone";
+          const zVal = num(zItem, "minutes", "value") ?? durationMinutes(zItem.timeInZone ?? zItem.duration);
+          if (zVal !== undefined) mapped.push({ label: zLabel, value: zVal, unit: "min" });
+        }
+        if (mapped.length > 0) {
+          components = mapped;
+          value = Math.round(mapped.reduce((acc, c) => acc + c.value, 0) * 10) / 10;
+          unit = "min";
+        }
+      }
+      break;
+    }
     case "sleep": {
       const iv = interval(payload);
       effectiveDate = iv.start;
@@ -196,6 +225,7 @@ export function mapDataPoint(dataType: VitalListDataType, dp: DataPoint, fetched
     label,
     value,
     unit,
+    components,
     effectiveDate,
     effectiveEnd,
     codes: [],
@@ -250,8 +280,7 @@ export function mapRollupDataPoint(
         durationMinutes(payload.activeDurationSum ?? payload.durationSum ?? payload.duration);
       break;
     case "calories-in-heart-rate-zone":
-    case "time-in-heart-rate-zone":
-    case "daily-heart-rate-zones": {
+    case "time-in-heart-rate-zone": {
       const zonesRaw = Array.isArray(payload.zones)
         ? payload.zones
         : Array.isArray(payload.heartRateZones)

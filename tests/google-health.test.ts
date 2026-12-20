@@ -83,6 +83,10 @@ describe("listFilter (per Google's filter record kinds)", () => {
     ["daily-resting-heart-rate", 'daily_resting_heart_rate.date >= "2026-11-19" AND daily_resting_heart_rate.date < "2026-12-20"'],
     ["sleep", 'sleep.interval.end_time >= "2026-11-19T12:00:00.000Z" AND sleep.interval.end_time < "2026-12-19T12:00:00.000Z"'],
     ["steps", 'steps.interval.start_time >= "2026-11-19T12:00:00.000Z" AND steps.interval.start_time < "2026-12-19T12:00:00.000Z"'],
+    ["exercise", 'exercise.interval.civil_start_time >= "2026-11-19T12:00:00" AND exercise.interval.civil_start_time < "2026-12-19T12:00:00"'],
+    ["heart-rate-variability", 'heart_rate_variability.date >= "2026-11-19" AND heart_rate_variability.date < "2026-12-20"'],
+    ["daily-respiratory-rate", 'daily_respiratory_rate.date >= "2026-11-19" AND daily_respiratory_rate.date < "2026-12-20"'],
+    ["daily-heart-rate-zones", 'daily_heart_rate_zones.date >= "2026-11-19" AND daily_heart_rate_zones.date < "2026-12-20"'],
   ])("%s uses the supported snake_case field", (dataType, expected) => {
     expect(listFilter(dataType, range)).toBe(expected);
   });

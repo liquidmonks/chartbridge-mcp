@@ -20,10 +20,11 @@ const SCOPE_FOR_LIST_TYPE: Record<VitalListDataType, string> = {
   weight: GOOGLE_HEALTH_READ_SCOPES[0],
   "body-fat": GOOGLE_HEALTH_READ_SCOPES[0],
   "heart-rate-variability": GOOGLE_HEALTH_READ_SCOPES[0],
-  "respiratory-rate": GOOGLE_HEALTH_READ_SCOPES[0],
+  "daily-respiratory-rate": GOOGLE_HEALTH_READ_SCOPES[0],
   steps: GOOGLE_HEALTH_READ_SCOPES[1],
   distance: GOOGLE_HEALTH_READ_SCOPES[1],
   exercise: GOOGLE_HEALTH_READ_SCOPES[1],
+  "daily-heart-rate-zones": GOOGLE_HEALTH_READ_SCOPES[1],
   sleep: GOOGLE_HEALTH_READ_SCOPES[2],
 };
 
@@ -33,7 +34,6 @@ const SCOPE_FOR_ROLLUP_TYPE: Record<RollupOnlyDataType, string> = {
   "active-minutes": GOOGLE_HEALTH_READ_SCOPES[1],
   "calories-in-heart-rate-zone": GOOGLE_HEALTH_READ_SCOPES[1],
   "time-in-heart-rate-zone": GOOGLE_HEALTH_READ_SCOPES[1],
-  "daily-heart-rate-zones": GOOGLE_HEALTH_READ_SCOPES[1],
 };
 
 export interface GoogleHealthAdapterOptions {

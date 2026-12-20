@@ -186,14 +186,21 @@ async function main(argv: string[]): Promise<void> {
       if (useHttp) {
         const port = Number(values.port);
         if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error("Invalid --port");
+        const extraAllowedHosts = config.publicHost ? [config.publicHost] : [];
+        const extraAllowedOrigins = config.publicHost ? [`https://${config.publicHost}`, `http://${config.publicHost}`] : [];
         await startHttp(ctx, log, {
           host: values.host!,
           port,
           allowNonLoopback: values["allow-non-loopback"],
+          extraAllowedHosts,
+          extraAllowedOrigins,
+          authToken: config.httpAuthToken,
+          publicBaseUrl: config.publicHost ? `https://${config.publicHost}` : undefined,
           onSync: async () => syncAll(await buildAdapters(config, store), cache, log),
         });
-        say(`\nLocal Health Dashboard: http://${values.host}:${port}/`);
-        say(`MCP HTTP Endpoint:      http://${values.host}:${port}/mcp\n`);
+        const displayBase = config.publicHost ? `https://${config.publicHost}` : `http://${values.host}:${port}`;
+        say(`\nLocal Health Dashboard: ${displayBase}/`);
+        say(`MCP HTTP Endpoint:      ${displayBase}/mcp${config.httpAuthToken ? " (Bearer auth enabled)" : ""}\n`);
       } else {
         await startStdio(ctx, log);
       }
