@@ -53,6 +53,11 @@ export class GoogleHealthAdapter implements HealthDataAdapter {
           warnings.push(`Skipped ${dataType}: API returned HTTP ${err.status}`);
           continue;
         }
+        // A request Google rejects for one data type shouldn't sink the whole sync.
+        if (err instanceof GoogleHealthError && err.status === 400 && /INVALID_ARGUMENT/.test(err.message)) {
+          warnings.push(`Skipped ${dataType}: ${err.message}`);
+          continue;
+        }
         throw err;
       }
     }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { GoogleHealthClient, dataTypeField } from "../src/adapters/google-health/client.js";
+import { GoogleHealthClient, dataTypeField, listFilter } from "../src/adapters/google-health/client.js";
 import { GoogleHealthAdapter } from "../src/adapters/google-health/adapter.js";
 import { GOOGLE_HEALTH_READ_SCOPES, ROLLUP_ONLY_DATA_TYPES, isRollupOnly } from "../src/adapters/google-health/scopes.js";
 import { fixture, mockFetch, TEST_NOW } from "./helpers.js";
@@ -21,7 +21,7 @@ describe("Google Health v4 client", () => {
     const url = new URL(calls[0]!.url);
     expect(url.origin).toBe("https://health.googleapis.com");
     expect(url.pathname).toBe("/v4/users/me/dataTypes/heart-rate/dataPoints");
-    expect(url.searchParams.get("filter")).toContain('heartRate.sample_time.physical_time >= "2026-12-01T00:00:00.000Z"');
+    expect(url.searchParams.get("filter")).toContain('heart_rate.sample_time.physical_time >= "2026-12-01T00:00:00.000Z"');
     expect(calls[0]!.method).toBe("GET");
   });
 
@@ -74,6 +74,20 @@ describe("Google Health v4 client", () => {
   });
 });
 
+describe("listFilter (per Google's filter record kinds)", () => {
+  const range = { start: new Date("2026-11-19T12:00:00Z"), end: new Date("2026-12-19T12:00:00Z") };
+  it.each([
+    ["heart-rate", 'heart_rate.sample_time.physical_time >= "2026-11-19T12:00:00.000Z" AND heart_rate.sample_time.physical_time < "2026-12-19T12:00:00.000Z"'],
+    ["oxygen-saturation", 'oxygen_saturation.sample_time.physical_time >= "2026-11-19T12:00:00.000Z" AND oxygen_saturation.sample_time.physical_time < "2026-12-19T12:00:00.000Z"'],
+    ["weight", 'weight.sample_time.physical_time >= "2026-11-19T12:00:00.000Z" AND weight.sample_time.physical_time < "2026-12-19T12:00:00.000Z"'],
+    ["daily-resting-heart-rate", 'daily_resting_heart_rate.date >= "2026-11-19" AND daily_resting_heart_rate.date < "2026-12-20"'],
+    ["sleep", 'sleep.interval.end_time >= "2026-11-19T12:00:00.000Z" AND sleep.interval.end_time < "2026-12-19T12:00:00.000Z"'],
+    ["steps", 'steps.interval.start_time >= "2026-11-19T12:00:00.000Z" AND steps.interval.start_time < "2026-12-19T12:00:00.000Z"'],
+  ])("%s uses the supported snake_case field", (dataType, expected) => {
+    expect(listFilter(dataType, range)).toBe(expected);
+  });
+});
+
 describe("GoogleHealthAdapter", () => {
   it("normalizes synthetic vitals (HR, resting HR, SpO2, weight kg, sleep minutes, steps)", async () => {
     const { fetch } = mockFetch(routes);
@@ -107,5 +121,25 @@ describe("GoogleHealthAdapter", () => {
     expect(records.vitals.map((v) => v.type)).toEqual(["sleep"]);
     expect(calls).toHaveLength(1);
     expect(warnings.length).toBe(5);
+  });
+
+  it("skips a data type Google rejects as INVALID_ARGUMENT and keeps syncing the rest", async () => {
+    const { fetch } = mockFetch([
+      (url) =>
+        url.pathname.endsWith("/dataTypes/sleep/dataPoints")
+          ? { status: 400, json: { error: { status: "INVALID_ARGUMENT", message: "Invalid filter data type restriction." } } }
+          : undefined,
+      ...routes,
+    ]);
+    const adapter = new GoogleHealthAdapter({
+      client: new GoogleHealthClient({ getAccessToken: token, fetchImpl: fetch }),
+      grantedScopes: [...GOOGLE_HEALTH_READ_SCOPES],
+      now: () => TEST_NOW,
+    });
+    const { records, warnings } = await adapter.fetchAll();
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toMatch(/^Skipped sleep: .*INVALID_ARGUMENT/);
+    expect(records.vitals.some((v) => v.type === "sleep")).toBe(false);
+    expect(records.vitals.some((v) => v.type === "heart-rate")).toBe(true);
   });
 });
