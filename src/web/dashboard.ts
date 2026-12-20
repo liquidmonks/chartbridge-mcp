@@ -7,6 +7,45 @@
  * zero external network requests.
  */
 
+export function renderLoginHtml(): string {
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>ChartBridge — Sign In</title>
+<style>
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #0b1020; color: #e6ecf8; display: flex; align-items: center; justify-content: center; min-height: 100vh; }
+  .card { width: 100%; max-width: 400px; background: #131a2e; border: 1px solid #263252; border-radius: 16px; padding: 28px; box-sizing: border-box; }
+  h1 { margin: 0 0 6px; font-size: 20px; }
+  p { margin: 0 0 18px; font-size: 13px; color: #93a4c6; }
+  input { width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid #263252; background: #0b1020; color: #e6ecf8; font-size: 14px; box-sizing: border-box; margin-bottom: 12px; }
+  button { width: 100%; padding: 10px 14px; border-radius: 10px; border: none; background: #0ea5e9; color: #041322; font-weight: 700; font-size: 14px; cursor: pointer; }
+  .err { color: #f87171; font-size: 13px; margin-top: 10px; min-height: 18px; }
+</style>
+</head>
+<body>
+  <form class="card" id="login-form">
+    <h1>ChartBridge</h1>
+    <p>Enter your private ChartBridge access token to unlock your encrypted health dashboard.</p>
+    <input type="password" id="token" placeholder="Access token" autocomplete="current-password" required />
+    <button type="submit">Unlock Dashboard</button>
+    <div class="err" id="err"></div>
+  </form>
+<script>
+document.getElementById("login-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const err = document.getElementById("err");
+  err.textContent = "";
+  const token = document.getElementById("token").value.trim();
+  const res = await fetch("/api/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token }) });
+  if (res.ok) { location.reload(); } else { err.textContent = "Invalid access token."; }
+});
+</script>
+</body>
+</html>`;
+}
+
 export function renderDashboardHtml(mcpEndpointUrl: string): string {
   const safeEndpoint = mcpEndpointUrl.replace(/[<>&"']/g, "");
   return `<!doctype html>
