@@ -95,7 +95,7 @@ describe("loopback HTTP transport", () => {
     const res = await rpc({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} });
     expect(res.status).toBe(200);
     const json = (await res.json()) as { result: { tools: Array<{ name: string }> } };
-    expect(json.result.tools).toHaveLength(9);
+    expect(json.result.tools).toHaveLength(10);
   });
 
   it("serves a tool call", async () => {
@@ -121,6 +121,12 @@ describe("loopback HTTP transport", () => {
     const live = (await liveRes.json()) as { latestHeartRate: { value: number } | null; todaySteps: { hourly: unknown[] } };
     expect(live.latestHeartRate?.value).toBeGreaterThan(0);
     expect(live.todaySteps.hourly).toHaveLength(24);
+
+    const detailRes = await fetch(`${base}/api/detail?type=heart-rate&hours=720&bucketMinutes=60`);
+    expect(detailRes.status).toBe(200);
+    const detail = (await detailRes.json()) as { type: string; totalMatching: number };
+    expect(detail.type).toBe("heart-rate");
+    expect(detail.totalMatching).toBeGreaterThan(0);
 
     const overviewRes = await fetch(`${base}/api/overview?days=30`);
     expect(overviewRes.status).toBe(200);

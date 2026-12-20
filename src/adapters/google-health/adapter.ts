@@ -19,7 +19,7 @@ const SCOPE_FOR_LIST_TYPE: Record<VitalListDataType, string> = {
   "oxygen-saturation": GOOGLE_HEALTH_READ_SCOPES[0],
   weight: GOOGLE_HEALTH_READ_SCOPES[0],
   "body-fat": GOOGLE_HEALTH_READ_SCOPES[0],
-  "heart-rate-variability": GOOGLE_HEALTH_READ_SCOPES[0],
+  "daily-heart-rate-variability": GOOGLE_HEALTH_READ_SCOPES[0],
   "daily-respiratory-rate": GOOGLE_HEALTH_READ_SCOPES[0],
   steps: GOOGLE_HEALTH_READ_SCOPES[1],
   distance: GOOGLE_HEALTH_READ_SCOPES[1],

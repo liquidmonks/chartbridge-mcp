@@ -21,7 +21,7 @@ const call = (name: (typeof TOOL_NAMES)[number], args: unknown = {}) => runTool(
 type Summary = ReturnType<typeof handlers.get_patient_summary>;
 
 describe("tool handlers (synthetic data)", () => {
-  it("exposes all nine read-only tools", () => {
+  it("exposes all ten read-only tools", () => {
     expect([...TOOL_NAMES].sort()).toEqual(
       [
         "get_google_health_overview",
@@ -32,6 +32,7 @@ describe("tool handlers (synthetic data)", () => {
         "list_immunizations",
         "list_medications",
         "list_recent_vitals",
+        "query_vitals_range",
         "search_health_records",
       ].sort(),
     );
@@ -129,7 +130,7 @@ describe("MCP server (in-memory client)", () => {
     await Promise.all([server.connect(serverT), client.connect(clientT)]);
 
     const { tools } = await client.listTools();
-    expect(tools).toHaveLength(9);
+    expect(tools).toHaveLength(10);
     for (const t of tools) {
       expect(t.annotations?.readOnlyHint).toBe(true);
       expect(t.annotations?.destructiveHint).toBe(false);

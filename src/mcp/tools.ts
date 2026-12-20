@@ -136,6 +136,20 @@ export const inputSchemas = {
       .optional()
       .describe("Timezone offset in minutes west of UTC (e.g. 360 for US Central Time, default 360)."),
   },
+  query_vitals_range: {
+    type: z.enum(VITAL_TYPES).describe("Metric type to inspect (e.g. heart-rate, sleep, exercise, steps, spo2)."),
+    hoursBack: z.number().min(0.25).max(24 * 365).optional().describe("Lookback window in hours from now (default 24)."),
+    startIso: z.string().optional().describe("Optional ISO-8601 start timestamp (overrides hoursBack)."),
+    endIso: z.string().optional().describe("Optional ISO-8601 end timestamp (default: now)."),
+    bucketMinutes: z
+      .number()
+      .int()
+      .min(1)
+      .max(1440)
+      .optional()
+      .describe("Optional time-bucket size in minutes to summarize high-frequency readings (e.g. 5, 15, 60)."),
+    limit: z.number().int().min(1).max(500).optional().describe("Maximum raw items returned (default 150)."),
+  },
 } as const;
 
 type Args<K extends keyof typeof inputSchemas> = z.infer<z.ZodObject<(typeof inputSchemas)[K]>>;
@@ -376,6 +390,86 @@ export const handlers = {
       notice: NOTICE,
     };
   },
+
+  query_vitals_range(ctx: ToolContext, args: Args<"query_vitals_range">) {
+    const now = ctx.now?.() ?? new Date();
+    const endMs = args.endIso && !Number.isNaN(Date.parse(args.endIso)) ? Date.parse(args.endIso) : now.getTime();
+    const hoursBack = args.hoursBack ?? 24;
+    const startMs =
+      args.startIso && !Number.isNaN(Date.parse(args.startIso))
+        ? Date.parse(args.startIso)
+        : endMs - hoursBack * 3_600_000;
+    const limit = args.limit ?? 150;
+
+    const matching = ctx.reader
+      .getAll()
+      .vitals.filter((v) => {
+        if (v.type !== args.type) return false;
+        const ts = Date.parse(v.effectiveDate);
+        if (Number.isNaN(ts)) return false;
+        const endTs = v.effectiveEnd && !Number.isNaN(Date.parse(v.effectiveEnd)) ? Date.parse(v.effectiveEnd) : ts;
+        return endTs >= startMs && ts <= endMs;
+      })
+      .sort((a, b) => Date.parse(b.effectiveDate) - Date.parse(a.effectiveDate));
+
+    const numericVals = matching.map((v) => v.value).filter((x): x is number => x !== undefined);
+    const round = (n: number) => Math.round(n * 100) / 100;
+    const stats = numericVals.length
+      ? {
+          count: numericVals.length,
+          min: round(Math.min(...numericVals)),
+          max: round(Math.max(...numericVals)),
+          avg: round(numericVals.reduce((a, b) => a + b, 0) / numericVals.length),
+          total: round(numericVals.reduce((a, b) => a + b, 0)),
+        }
+      : { count: 0, min: null, max: null, avg: null, total: 0 };
+
+    let buckets: Array<{ start: string; end: string; count: number; min: number; max: number; avg: number; sum: number }> | undefined;
+    if (args.bucketMinutes && matching.length > 0) {
+      const bucketMs = args.bucketMinutes * 60_000;
+      const map = new Map<number, number[]>();
+      for (const item of matching) {
+        if (item.value === undefined) continue;
+        const ts = Date.parse(item.effectiveDate);
+        const slot = Math.floor(ts / bucketMs) * bucketMs;
+        const arr = map.get(slot);
+        if (arr) arr.push(item.value);
+        else map.set(slot, [item.value]);
+      }
+      buckets = [...map.entries()]
+        .sort(([a], [b]) => a - b)
+        .map(([slot, vals]) => ({
+          start: new Date(slot).toISOString(),
+          end: new Date(slot + bucketMs).toISOString(),
+          count: vals.length,
+          min: round(Math.min(...vals)),
+          max: round(Math.max(...vals)),
+          avg: round(vals.reduce((a, b) => a + b, 0) / vals.length),
+          sum: round(vals.reduce((a, b) => a + b, 0)),
+        }));
+    }
+
+    const items = matching.slice(0, limit).map((v) => ({
+      type: v.type,
+      label: v.label,
+      value: v.value,
+      unit: v.unit,
+      components: v.components,
+      details: v.details,
+      effectiveDate: v.effectiveDate,
+      effectiveEnd: v.effectiveEnd,
+      attribution: v.attribution,
+    }));
+
+    return envelope(ctx, items, {
+      type: args.type,
+      range: { start: new Date(startMs).toISOString(), end: new Date(endMs).toISOString() },
+      totalMatching: matching.length,
+      stats,
+      buckets,
+      notice: NOTICE,
+    });
+  },
 };
 
 export type ToolName = keyof typeof inputSchemas;
@@ -420,6 +514,11 @@ export const TOOL_METADATA: Record<ToolName, { title: string; description: strin
     title: "Live today vitals",
     description:
       "Latest heart rate (bpm + timestamp), today's heart-rate range, today's total steps & hourly breakdown, active minutes, calories, floors, resting HR, SpO2, and last sleep — ideal for answering 'What is my heart rate right now?' or 'How many steps do I have today?'.",
+  },
+  query_vitals_range: {
+    title: "Granular vitals & sessions by time range",
+    description:
+      "Query exact timestamped readings, time-bucketed timelines (e.g. heart rate an hour ago in 5-min buckets), granular sleep stages & wake-up counts, and full workout details (calories, avg/max HR, distance, steps) for any time window.",
   },
 };
 
