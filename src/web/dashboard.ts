@@ -1,9 +1,9 @@
 /**
  * Private web dashboard for ChartBridge MCP.
  *
- * Self-contained HTML/CSS/SVG/JS (zero external URLs, zero CDN, zero telemetry)
- * styled as a modern glassmorphic health cockpit for Google Health + Epic MyChart / LiveWell
- * and AI agent MCP setup (Gemini, Claude, ChatGPT, Grok Bot).
+ * Self-contained HTML/CSS/SVG/JS (zero external URLs, zero CDN, zero telemetry).
+ * Warm editorial health palette (Alabaster Linen light mode + Volcanic Charcoal dark mode,
+ * zero SaaS blue/navy), on-demand live refresh, and a built-in plain-English Tutorial.
  */
 
 export function renderLoginHtml(): string {
@@ -18,52 +18,50 @@ export function renderLoginHtml(): string {
   body {
     margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px;
     font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif;
-    color: #eef3ff;
+    color: #1c1917;
     background:
-      radial-gradient(600px circle at 15% 15%, rgba(56, 189, 248, 0.16), transparent 60%),
-      radial-gradient(560px circle at 85% 85%, rgba(244, 63, 94, 0.14), transparent 60%),
-      radial-gradient(500px circle at 75% 20%, rgba(52, 211, 153, 0.12), transparent 60%),
-      #060913;
+      radial-gradient(640px circle at 12% 15%, rgba(31, 122, 92, 0.10), transparent 60%),
+      radial-gradient(560px circle at 88% 85%, rgba(217, 72, 72, 0.08), transparent 60%),
+      #f7f4ef;
   }
   .card {
     width: 100%; max-width: 420px; padding: 34px 30px; border-radius: 22px;
-    background: rgba(16, 23, 42, 0.78); backdrop-filter: blur(20px);
-    border: 1px solid rgba(148, 163, 184, 0.18);
-    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    background: #ffffff;
+    border: 1px solid #e7e0d6;
+    box-shadow: 0 20px 50px rgba(28, 25, 23, 0.08);
   }
   .logo {
     width: 44px; height: 44px; border-radius: 13px; margin-bottom: 16px;
     display: flex; align-items: center; justify-content: center;
-    background: linear-gradient(135deg, rgba(244, 63, 94, 0.22), rgba(56, 189, 248, 0.22));
-    border: 1px solid rgba(148, 163, 184, 0.2);
+    background: #edf6f1; border: 1px solid #cce6da;
   }
-  h1 { margin: 0 0 6px; font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
-  p { margin: 0 0 22px; font-size: 13.5px; color: #94a3b8; line-height: 1.5; }
+  h1 { margin: 0 0 6px; font-size: 22px; font-weight: 700; letter-spacing: -0.02em; color: #1c1917; }
+  p { margin: 0 0 22px; font-size: 13.5px; color: #78716c; line-height: 1.5; }
   input {
     width: 100%; padding: 12px 14px; border-radius: 12px; font-size: 14px;
-    border: 1px solid rgba(148, 163, 184, 0.22); background: rgba(6, 9, 19, 0.72); color: #eef3ff;
+    border: 1px solid #d6cec2; background: #faf8f5; color: #1c1917;
     margin-bottom: 14px; outline: none; transition: border-color 0.2s, box-shadow 0.2s;
   }
-  input:focus { border-color: #38bdf8; box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.18); }
+  input:focus { border-color: #1f7a5c; box-shadow: 0 0 0 3px rgba(31, 122, 92, 0.14); }
   button {
     width: 100%; padding: 12px 16px; border-radius: 12px; border: none; cursor: pointer;
-    background: linear-gradient(135deg, #0ea5e9, #38bdf8); color: #041322;
-    font-weight: 700; font-size: 14px; transition: transform 0.12s, filter 0.15s;
+    background: #1f7a5c; color: #ffffff;
+    font-weight: 700; font-size: 14px; transition: background 0.15s, transform 0.1s;
   }
-  button:hover { filter: brightness(1.08); }
+  button:hover { background: #19644b; }
   button:active { transform: scale(0.99); }
-  .err { color: #fb7185; font-size: 13px; margin-top: 12px; min-height: 18px; }
+  .err { color: #d94848; font-size: 13px; margin-top: 12px; min-height: 18px; }
 </style>
 </head>
 <body>
   <form class="card" id="login-form">
     <div class="logo">
-      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#1f7a5c" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
         <path d="M22 12h-4l-3 9L9 3l-3 9H2"></path>
       </svg>
     </div>
     <h1>ChartBridge</h1>
-    <p>Enter your private access token to unlock your encrypted Google Health &amp; LiveWell cockpit.</p>
+    <p>Enter your private access token to unlock your encrypted Google Health &amp; LiveWell dashboard.</p>
     <input type="password" id="token" placeholder="Paste access token" autocomplete="current-password" required />
     <button type="submit">Unlock Health Hub</button>
     <div class="err" id="err"></div>
@@ -92,89 +90,122 @@ export function renderDashboardHtml(mcpEndpointUrl: string): string {
 <title>ChartBridge — Personal Health &amp; AI Hub</title>
 <style>
   :root {
-    --bg: #060913;
-    --glass: rgba(16, 23, 42, 0.72);
-    --glass-strong: rgba(22, 32, 58, 0.84);
-    --border: rgba(148, 163, 184, 0.16);
-    --border-bright: rgba(148, 163, 184, 0.28);
-    --text: #eef3ff;
-    --muted: #94a3b8;
-    --rose: #fb7185;
-    --cyan: #38bdf8;
-    --emerald: #34d399;
-    --amber: #fbbf24;
-    --violet: #a78bfa;
+    --bg: #f7f4ef;
+    --bg-accent-1: rgba(31, 122, 92, 0.08);
+    --bg-accent-2: rgba(217, 72, 72, 0.06);
+    --surface: #ffffff;
+    --surface-2: #f2ede5;
+    --header-bg: rgba(255, 255, 255, 0.88);
+    --border: #e6dfd4;
+    --border-strong: #d4cab9;
+    --text: #1c1917;
+    --muted: #6b645c;
+    --subtle: #8c847a;
+    --sage: #1f7a5c;
+    --sage-soft: rgba(31, 122, 92, 0.11);
+    --coral: #d94848;
+    --coral-soft: rgba(217, 72, 72, 0.10);
+    --amber: #d97706;
+    --moss: #4d7c0f;
+    --plum: #7c5cbf;
+    --jade: #0f766e;
+    --ring-track: #ebe4d9;
+    --shadow: 0 8px 28px rgba(28, 25, 23, 0.06);
+    --code-bg: #221f1c;
+    --code-text: #f3ede4;
     --radius: 18px;
+  }
+  [data-theme="dark"] {
+    --bg: #141210;
+    --bg-accent-1: rgba(46, 155, 116, 0.10);
+    --bg-accent-2: rgba(232, 93, 93, 0.08);
+    --surface: #1e1b18;
+    --surface-2: #282420;
+    --header-bg: rgba(26, 23, 20, 0.86);
+    --border: #332d27;
+    --border-strong: #473f37;
+    --text: #f5f0e8;
+    --muted: #b0a79b;
+    --subtle: #857c70;
+    --sage: #34a87e;
+    --sage-soft: rgba(52, 168, 126, 0.16);
+    --coral: #f06565;
+    --coral-soft: rgba(240, 101, 101, 0.14);
+    --amber: #f59e0b;
+    --moss: #84cc16;
+    --plum: #a78bfa;
+    --jade: #2dd4bf;
+    --ring-track: #332d27;
+    --shadow: 0 12px 32px rgba(0, 0, 0, 0.38);
+    --code-bg: #110f0d;
+    --code-text: #e8e0d5;
   }
   * { box-sizing: border-box; }
   body {
     margin: 0; min-height: 100vh; color: var(--text); line-height: 1.5;
     font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif;
     background:
-      radial-gradient(900px circle at 8% -5%, rgba(56, 189, 248, 0.14), transparent 55%),
-      radial-gradient(760px circle at 92% 8%, rgba(244, 63, 94, 0.12), transparent 55%),
-      radial-gradient(700px circle at 50% 100%, rgba(52, 211, 153, 0.09), transparent 55%),
+      radial-gradient(880px circle at 6% 0%, var(--bg-accent-1), transparent 55%),
+      radial-gradient(740px circle at 95% 10%, var(--bg-accent-2), transparent 55%),
       var(--bg);
     background-attachment: fixed;
+    transition: background-color 0.2s, color 0.2s;
   }
   .num { font-variant-numeric: tabular-nums; }
-  .wrap { max-width: 1220px; margin: 0 auto; padding: 20px 20px 72px; }
+  .wrap { max-width: 1200px; margin: 0 auto; padding: 20px 20px 72px; }
 
-  /* Sticky glass header */
+  /* Sticky warm header */
   header {
     position: sticky; top: 12px; z-index: 20;
-    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px;
-    padding: 14px 18px; border-radius: 20px; margin-bottom: 20px;
-    background: rgba(12, 18, 34, 0.8); backdrop-filter: blur(20px);
-    border: 1px solid var(--border);
-    box-shadow: 0 12px 36px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 13px 18px; border-radius: 20px; margin-bottom: 20px;
+    background: var(--header-bg); backdrop-filter: blur(18px);
+    border: 1px solid var(--border); box-shadow: var(--shadow);
   }
   .brand { display: flex; align-items: center; gap: 12px; }
   .brand-icon {
-    width: 38px; height: 38px; border-radius: 11px; flex-shrink: 0;
+    width: 38px; height: 38px; border-radius: 12px; flex-shrink: 0;
     display: flex; align-items: center; justify-content: center;
-    background: linear-gradient(135deg, rgba(244, 63, 94, 0.24), rgba(56, 189, 248, 0.24));
-    border: 1px solid rgba(255, 255, 255, 0.12);
+    background: var(--sage-soft); border: 1px solid rgba(31, 122, 92, 0.24);
   }
   .brand h1 { margin: 0; font-size: 18px; font-weight: 700; letter-spacing: -0.02em; }
   .brand p { margin: 1px 0 0; color: var(--muted); font-size: 12px; }
   .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   .pill {
     display: inline-flex; align-items: center; gap: 6px; padding: 6px 11px;
-    border-radius: 999px; background: rgba(15, 23, 42, 0.7); border: 1px solid var(--border);
-    font-size: 11.5px; color: var(--muted);
+    border-radius: 999px; background: var(--surface-2); border: 1px solid var(--border);
+    font-size: 11.5px; color: var(--muted); font-weight: 500;
   }
-  .dot { width: 7px; height: 7px; border-radius: 50%; background: #64748b; }
-  .dot.ok { background: var(--emerald); box-shadow: 0 0 8px rgba(52, 211, 153, 0.7); }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--subtle); }
+  .dot.ok { background: var(--sage); }
   button {
-    cursor: pointer; border: 1px solid var(--border); background: rgba(30, 41, 59, 0.75);
+    cursor: pointer; border: 1px solid var(--border); background: var(--surface);
     color: var(--text); border-radius: 11px; padding: 8px 14px; font-size: 12.5px; font-weight: 600;
     transition: border-color 0.15s, background 0.15s, transform 0.1s;
+    display: inline-flex; align-items: center; gap: 6px;
   }
-  button:hover { border-color: rgba(56, 189, 248, 0.55); background: rgba(30, 41, 59, 0.95); }
+  button:hover { border-color: var(--sage); background: var(--surface-2); }
   button:active { transform: scale(0.98); }
   button.primary {
-    background: linear-gradient(135deg, #0ea5e9, #38bdf8); border-color: transparent; color: #041322;
+    background: var(--sage); border-color: var(--sage); color: #ffffff;
   }
-  button.primary:hover { filter: brightness(1.08); }
-  button:disabled { opacity: 0.5; cursor: wait; }
-  .toast { font-size: 12px; color: var(--emerald); font-weight: 500; }
+  button.primary:hover { filter: brightness(1.08); background: var(--sage); }
+  button:disabled { opacity: 0.55; cursor: wait; }
+  .toast { font-size: 12px; color: var(--sage); font-weight: 600; }
 
   /* Segmented navigation */
   .tabs {
     display: inline-flex; flex-wrap: wrap; gap: 6px; padding: 5px; border-radius: 15px;
-    background: rgba(15, 23, 42, 0.72); border: 1px solid var(--border); margin-bottom: 22px;
+    background: var(--surface-2); border: 1px solid var(--border); margin-bottom: 22px;
   }
   .tab {
-    padding: 8px 16px; border-radius: 11px; border: 1px solid transparent;
+    padding: 8px 15px; border-radius: 11px; border: 1px solid transparent;
     background: transparent; color: var(--muted); font-weight: 600; font-size: 13px;
-    display: inline-flex; align-items: center; gap: 7px;
   }
-  .tab:hover { color: var(--text); background: rgba(255, 255, 255, 0.04); border-color: transparent; }
+  .tab:hover { color: var(--text); background: var(--surface); border-color: transparent; }
   .tab.active {
-    background: linear-gradient(180deg, rgba(56, 189, 248, 0.2), rgba(56, 189, 248, 0.08));
-    border-color: rgba(56, 189, 248, 0.4); color: #fff;
-    box-shadow: 0 4px 16px rgba(14, 165, 233, 0.18);
+    background: var(--surface); border-color: var(--border); color: var(--text);
+    box-shadow: 0 3px 10px rgba(28, 25, 23, 0.08);
   }
 
   /* Live Today Cockpit */
@@ -183,26 +214,25 @@ export function renderDashboardHtml(mcpEndpointUrl: string): string {
     gap: 10px; margin-bottom: 14px;
   }
   .live-title-group { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-  .live-title-group h2 { margin: 0; font-size: 19px; font-weight: 700; letter-spacing: -0.02em; }
+  .live-title-group h2 { margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -0.02em; }
   .live-badge {
     display: inline-flex; align-items: center; gap: 7px; font-size: 11.5px; font-weight: 600;
-    color: var(--emerald); background: rgba(52, 211, 153, 0.1); border: 1px solid rgba(52, 211, 153, 0.32);
+    color: var(--sage); background: var(--sage-soft); border: 1px solid rgba(31, 122, 92, 0.25);
     padding: 4px 11px; border-radius: 999px;
   }
   .pulse {
-    width: 8px; height: 8px; border-radius: 50%; background: var(--rose);
-    box-shadow: 0 0 10px rgba(251, 113, 133, 0.85);
-    animation: cb-pulse 1.5s infinite ease-in-out;
+    width: 8px; height: 8px; border-radius: 50%; background: var(--coral);
+    animation: cb-pulse 1.8s infinite ease-in-out;
   }
   @keyframes cb-pulse {
-    0%, 100% { transform: scale(0.85); opacity: 0.7; }
-    50% { transform: scale(1.3); opacity: 1; }
+    0%, 100% { transform: scale(0.88); opacity: 0.7; }
+    50% { transform: scale(1.25); opacity: 1; }
   }
   @keyframes cb-beat {
     0%, 100% { transform: scale(1); }
-    14% { transform: scale(1.18); }
+    14% { transform: scale(1.16); }
     28% { transform: scale(1); }
-    42% { transform: scale(1.12); }
+    42% { transform: scale(1.1); }
     70% { transform: scale(1); }
   }
   .heart-beat { animation: cb-beat 1.8s infinite ease-in-out; transform-origin: center; }
@@ -212,16 +242,10 @@ export function renderDashboardHtml(mcpEndpointUrl: string): string {
   }
   .hero-card {
     position: relative; overflow: hidden; border-radius: 22px; padding: 22px;
-    background: var(--glass); backdrop-filter: blur(18px);
-    border: 1px solid var(--border);
-    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+    background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow);
   }
-  .hero-card.hr-glow {
-    background: radial-gradient(360px circle at 100% 0%, rgba(244, 63, 94, 0.14), transparent 60%), var(--glass);
-  }
-  .hero-card.steps-glow {
-    background: radial-gradient(360px circle at 100% 0%, rgba(56, 189, 248, 0.15), transparent 60%), var(--glass);
-  }
+  .hero-card.hr-accent { border-top: 3px solid var(--coral); }
+  .hero-card.steps-accent { border-top: 3px solid var(--sage); }
   .hero-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 14px; }
   .eyebrow {
     display: inline-flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 700;
@@ -235,26 +259,24 @@ export function renderDashboardHtml(mcpEndpointUrl: string): string {
   .stat-pills { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
   .stat-pill {
     font-size: 11.5px; font-weight: 600; padding: 3px 9px; border-radius: 8px;
-    background: rgba(15, 23, 42, 0.72); border: 1px solid var(--border); color: #cbd5e1;
+    background: var(--surface-2); border: 1px solid var(--border); color: var(--text);
   }
   .live-chart { width: 100%; height: 84px; margin-top: 14px; display: block; }
   .axis-row {
-    display: flex; justify-content: space-between; font-size: 10.5px; color: #64748b; margin-top: 4px;
+    display: flex; justify-content: space-between; font-size: 10.5px; color: var(--subtle); margin-top: 4px;
   }
-  .ring-legend { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; font-size: 11px; color: var(--muted); }
-  .ring-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 5px; }
+  .ring-legend { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; font-size: 11.5px; color: var(--muted); }
+  .ring-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px; }
 
   /* Mini stat tiles */
   .mini-row {
     display: grid; grid-template-columns: repeat(auto-fit, minmax(168px, 1fr)); gap: 12px; margin-bottom: 28px;
   }
   .mini-card {
-    background: var(--glass); backdrop-filter: blur(14px);
-    border: 1px solid var(--border); border-radius: 16px; padding: 14px 16px;
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
-    transition: border-color 0.2s, transform 0.15s;
+    background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 14px 16px;
+    box-shadow: var(--shadow); transition: border-color 0.2s, transform 0.15s;
   }
-  .mini-card:hover { border-color: var(--border-bright); transform: translateY(-1px); }
+  .mini-card:hover { border-color: var(--border-strong); transform: translateY(-1px); }
   .mini-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .mini-label { font-size: 11px; color: var(--muted); font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; }
   .mini-val { font-size: 23px; font-weight: 800; margin-top: 6px; letter-spacing: -0.02em; }
@@ -268,40 +290,37 @@ export function renderDashboardHtml(mcpEndpointUrl: string): string {
   .section-bar h2 { margin: 0; font-size: 18px; font-weight: 700; letter-spacing: -0.02em; }
   .range-group {
     display: inline-flex; gap: 4px; padding: 3px; border-radius: 11px;
-    background: rgba(15, 23, 42, 0.72); border: 1px solid var(--border);
+    background: var(--surface-2); border: 1px solid var(--border);
   }
   .range-btn { padding: 5px 12px; border-radius: 8px; border: none; background: transparent; color: var(--muted); font-size: 12px; }
-  .range-btn.active { background: rgba(56, 189, 248, 0.18); color: var(--cyan); }
+  .range-btn.active { background: var(--surface); color: var(--sage); box-shadow: 0 2px 6px rgba(0, 0, 0, 0.06); }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
   .card {
-    background: var(--glass); backdrop-filter: blur(14px);
-    border: 1px solid var(--border); border-radius: var(--radius); padding: 17px;
-    display: flex; flex-direction: column; gap: 8px;
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 17px;
+    display: flex; flex-direction: column; gap: 8px; box-shadow: var(--shadow);
     transition: border-color 0.2s, transform 0.15s;
   }
-  .card:hover { border-color: var(--border-bright); transform: translateY(-2px); }
+  .card:hover { border-color: var(--border-strong); transform: translateY(-2px); }
   .card-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
   .card-title { font-size: 12.5px; color: var(--muted); font-weight: 600; display: inline-flex; align-items: center; gap: 6px; }
-  .card-date { font-size: 11px; color: #64748b; }
+  .card-date { font-size: 11px; color: var(--subtle); }
   .card-val { font-size: 28px; font-weight: 800; letter-spacing: -0.02em; }
   .card-val span { font-size: 13px; font-weight: 600; color: var(--muted); margin-left: 4px; }
   .card-stats { display: flex; gap: 12px; font-size: 11.5px; color: var(--muted); }
   .spark { width: 100%; height: 50px; margin-top: 4px; }
 
-  /* Panels & tables */
+  /* Panels, tables, Tutorial */
   .panel {
-    background: var(--glass); backdrop-filter: blur(16px);
-    border: 1px solid var(--border); border-radius: var(--radius); padding: 20px; margin-bottom: 16px;
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 22px; margin-bottom: 16px; box-shadow: var(--shadow);
   }
-  .panel h3 { margin: 0 0 14px; font-size: 15.5px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+  .panel h3 { margin: 0 0 12px; font-size: 16px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
   .banner {
-    background: rgba(56, 189, 248, 0.08); border: 1px solid rgba(56, 189, 248, 0.22);
-    border-radius: 14px; padding: 11px 15px; font-size: 12.5px; color: var(--muted); margin-bottom: 18px;
+    background: var(--surface-2); border: 1px solid var(--border);
+    border-radius: 14px; padding: 12px 16px; font-size: 12.5px; color: var(--muted); margin-bottom: 18px;
   }
   .banner.allergy {
-    background: rgba(244, 63, 94, 0.12); border-color: rgba(244, 63, 94, 0.38); color: #fecdd3;
+    background: var(--coral-soft); border-color: rgba(217, 72, 72, 0.35); color: var(--coral);
   }
   table { width: 100%; border-collapse: collapse; font-size: 13px; }
   th, td { text-align: left; padding: 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
@@ -309,39 +328,54 @@ export function renderDashboardHtml(mcpEndpointUrl: string): string {
   tr:last-child td { border-bottom: none; }
   .badge {
     display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 11px; font-weight: 600;
-    background: rgba(30, 41, 59, 0.8); border: 1px solid var(--border); color: var(--muted);
+    background: var(--surface-2); border: 1px solid var(--border); color: var(--muted);
   }
-  .badge.active { border-color: rgba(52, 211, 153, 0.45); color: var(--emerald); background: rgba(52, 211, 153, 0.1); }
+  .badge.active { border-color: rgba(31, 122, 92, 0.35); color: var(--sage); background: var(--sage-soft); }
   .note-box {
-    background: rgba(15, 23, 42, 0.65); border: 1px solid var(--border); border-radius: 13px;
+    background: var(--surface-2); border: 1px solid var(--border); border-radius: 13px;
     padding: 14px; margin-bottom: 10px;
   }
-  .note-text { white-space: pre-wrap; font-size: 13px; color: #cbd5e1; margin-top: 8px; max-height: 260px; overflow-y: auto; line-height: 1.55; }
+  .note-text { white-space: pre-wrap; font-size: 13px; color: var(--muted); margin-top: 8px; max-height: 260px; overflow-y: auto; line-height: 1.55; }
   input[type="search"] {
     width: 100%; max-width: 520px; padding: 12px 16px; border-radius: 13px;
-    border: 1px solid var(--border); background: rgba(15, 23, 42, 0.85); color: var(--text); font-size: 14px;
-    outline: none;
+    border: 1px solid var(--border); background: var(--surface); color: var(--text); font-size: 14px; outline: none;
   }
-  input[type="search"]:focus { border-color: var(--cyan); box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.16); }
+  input[type="search"]:focus { border-color: var(--sage); box-shadow: 0 0 0 3px var(--sage-soft); }
 
-  /* AI Agent Connect Grid */
-  .agent-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; margin-top: 14px; }
-  .agent-card {
-    background: rgba(15, 23, 42, 0.72); border: 1px solid var(--border); border-radius: 16px; padding: 18px;
-    display: flex; flex-direction: column; gap: 10px;
+  /* Feature & Tutorial cards */
+  .feature-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; margin-top: 14px; }
+  .feature-card {
+    background: var(--surface-2); border: 1px solid var(--border); border-radius: 15px; padding: 16px;
   }
-  .agent-card h4 { margin: 0; font-size: 15px; display: flex; align-items: center; justify-content: space-between; }
+  .feature-card h4 { margin: 0 0 6px; font-size: 14.5px; color: var(--text); }
+  .feature-card p { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.5; }
+  .step-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; margin-top: 14px; }
+  .step-card {
+    background: var(--surface-2); border: 1px solid var(--border); border-radius: 15px; padding: 18px;
+  }
+  .step-num {
+    width: 28px; height: 28px; border-radius: 999px; background: var(--sage); color: #fff;
+    display: inline-flex; align-items: center; justify-content: center; font-weight: 800; font-size: 13px; margin-bottom: 10px;
+  }
+  .step-card h4 { margin: 0 0 6px; font-size: 15px; }
+  .step-card p { margin: 0; font-size: 13px; color: var(--muted); }
+  .agent-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; margin-top: 14px; }
+  .agent-card {
+    background: var(--surface-2); border: 1px solid var(--border); border-radius: 15px; padding: 16px;
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .agent-card h4 { margin: 0; font-size: 14.5px; display: flex; align-items: center; justify-content: space-between; }
   .agent-card p { margin: 0; font-size: 12.5px; color: var(--muted); }
   pre {
-    background: rgba(6, 9, 19, 0.85); border: 1px solid var(--border); border-radius: 11px;
-    padding: 11px 12px; overflow-x: auto; font-size: 11.5px; color: #cbd5e1; margin: 0;
+    background: var(--code-bg); border: 1px solid var(--border); border-radius: 11px;
+    padding: 11px 13px; overflow-x: auto; font-size: 12px; color: var(--code-text); margin: 0;
   }
   .copy-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-  .copy-btn { padding: 5px 10px; font-size: 11.5px; border-radius: 8px; }
+  .copy-btn { padding: 5px 11px; font-size: 11.5px; border-radius: 8px; }
   .prompt-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
   .prompt-chip {
-    font-size: 12px; padding: 7px 12px; border-radius: 999px;
-    background: rgba(56, 189, 248, 0.09); border: 1px solid rgba(56, 189, 248, 0.25); color: #bae6fd;
+    font-size: 12.5px; padding: 7px 13px; border-radius: 999px;
+    background: var(--sage-soft); border: 1px solid rgba(31, 122, 92, 0.28); color: var(--sage); font-weight: 500;
   }
   .empty { color: var(--muted); font-size: 13px; padding: 12px 0; }
   .hidden { display: none; }
@@ -352,78 +386,71 @@ export function renderDashboardHtml(mcpEndpointUrl: string): string {
   <header>
     <div class="brand">
       <div class="brand-icon">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--sage)" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
           <path d="M22 12h-4l-3 9L9 3l-3 9H2"></path>
         </svg>
       </div>
       <div>
         <h1>ChartBridge</h1>
-        <p>Private Encrypted Health Cockpit &amp; AI Agent MCP Hub</p>
+        <p>Personal Health Cockpit &amp; Private AI Chart Assistant</p>
       </div>
     </div>
     <div class="controls">
       <span class="pill" id="pill-google"><span class="dot"></span>Google Health</span>
       <span class="pill" id="pill-epic"><span class="dot"></span>Epic / LiveWell</span>
-      <button id="btn-live-sync">Refresh Live</button>
-      <button class="primary" id="btn-sync">Full Sync</button>
+      <button class="primary" id="btn-live-sync">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>
+        Refresh Live
+      </button>
+      <button id="btn-sync">Full Sync</button>
+      <button id="btn-theme" title="Switch light or dark theme">Dark Mode</button>
       <span class="toast" id="sync-status"></span>
     </div>
   </header>
 
   <nav class="tabs">
-    <button class="tab active" data-tab="google">
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path></svg>
-      Live &amp; Google Health
-    </button>
-    <button class="tab" data-tab="chart">
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line></svg>
-      Medical Chart (LiveWell)
-    </button>
-    <button class="tab" data-tab="search">
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
-      Search
-    </button>
-    <button class="tab" data-tab="agents">
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="11" width="18" height="10" rx="2"></rect><circle cx="12" cy="5" r="2"></circle><path d="M12 7v4"></path><line x1="8" y1="16" x2="8" y2="16"></line><line x1="16" y1="16" x2="16" y2="16"></line></svg>
-      Connect AI Agents
-    </button>
+    <button class="tab active" data-tab="google">Live &amp; Google Health</button>
+    <button class="tab" data-tab="chart">Medical Chart (LiveWell)</button>
+    <button class="tab" data-tab="search">Search Records</button>
+    <button class="tab" data-tab="agents">Connect AI Agents</button>
+    <button class="tab" data-tab="tutorial">Tutorial &amp; Features</button>
   </nav>
 
   <section id="view-google">
     <div class="live-header">
       <div class="live-title-group">
-        <h2>Live Today</h2>
-        <span class="live-badge" id="live-badge"><span class="pulse"></span><span id="live-badge-text">Live · Auto-syncing</span></span>
+        <h2>Today's Vitals</h2>
+        <span class="live-badge"><span class="pulse"></span><span id="live-badge-text">On-Demand Fresh · Zero Idle Polling</span></span>
       </div>
-      <span class="card-date" id="live-updated">Syncing...</span>
+      <span class="card-date" id="live-updated">Checking latest watch data...</span>
     </div>
 
     <div class="hero-grid">
-      <div class="hero-card hr-glow">
+      <div class="hero-card hr-accent">
         <div class="hero-top">
           <div>
             <div class="eyebrow">
-              <svg class="heart-beat" width="15" height="15" viewBox="0 0 24 24" fill="#fb7185" stroke="#fb7185" stroke-width="1.5"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path></svg>
+              <svg class="heart-beat" width="15" height="15" viewBox="0 0 24 24" fill="var(--coral)" stroke="var(--coral)" stroke-width="1.5"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path></svg>
               Heart Rate
             </div>
             <div class="hero-val num" id="live-hr">—<span>bpm</span></div>
-            <div class="hero-sub" id="live-hr-sub">Waiting for today's readings...</div>
+            <div class="hero-sub" id="live-hr-sub">Tap Refresh Live for your newest watch reading.</div>
             <div class="stat-pills" id="live-hr-pills"></div>
           </div>
         </div>
         <div id="live-hr-chart"></div>
-        <div class="axis-row" id="live-hr-axis"><span>Today's readings</span><span>Latest</span></div>
+        <div class="axis-row"><span>Earlier today</span><span>Latest reading</span></div>
       </div>
 
-      <div class="hero-card steps-glow">
+      <div class="hero-card steps-accent">
         <div class="hero-top">
           <div>
             <div class="eyebrow">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2.2"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"></path></svg>
-              Today's Activity &amp; Steps
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--sage)" stroke-width="2.3"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"></path></svg>
+              Today's Steps &amp; Activity
             </div>
             <div class="hero-val num" id="live-steps">—<span>steps</span></div>
-            <div class="hero-sub" id="live-steps-sub">Goal: 10,000 steps</div>
+            <div class="hero-sub" id="live-steps-sub">Daily goal: 10,000 steps</div>
             <div class="ring-legend" id="live-ring-legend"></div>
           </div>
           <div id="live-steps-ring"></div>
@@ -487,12 +514,12 @@ export function renderDashboardHtml(mcpEndpointUrl: string): string {
 
   <section id="view-agents" class="hidden">
     <div class="panel">
-      <h3>Talk to Your AI Agents About Your Live Vitals &amp; Chart</h3>
-      <p style="color:var(--muted); font-size:13px; margin:0 0 12px;">
-        ChartBridge exposes <strong>9 read-only MCP tools</strong> (including <code>get_live_vitals</code> for instant Heart Rate &amp; Steps voice answers) and <strong>4 built-in chart prompts</strong> over HTTPS. Connect any of your AI assistants below:
+      <h3>Connect Gemini, Claude, ChatGPT &amp; Grok to Your Health Data</h3>
+      <p style="color:var(--muted); font-size:13.5px; margin:0 0 14px;">
+        ChartBridge gives your AI assistants <strong>read-only</strong> access to your live vitals and medical chart through 9 specialized MCP tools (including <code>get_live_vitals</code>, which automatically pulls fresh Google Health data when you ask for your heart rate or steps).
       </p>
-      <div class="copy-row" style="margin-bottom:10px;">
-        <span style="font-size:12.5px; font-weight:600; color:#cbd5e1;">Live HTTPS MCP Endpoint</span>
+      <div class="copy-row" style="margin-bottom:8px;">
+        <span style="font-size:12.5px; font-weight:700;">Your Private HTTPS MCP Endpoint</span>
         <button class="copy-btn" data-copy="${safeEndpoint}">Copy URL</button>
       </div>
       <pre>${safeEndpoint}</pre>
@@ -500,31 +527,90 @@ export function renderDashboardHtml(mcpEndpointUrl: string): string {
       <div class="agent-grid">
         <div class="agent-card">
           <h4>Grok Bot (Voice &amp; Chat) <span class="badge active">Capability URL</span></h4>
-          <p>In Grok Bot → <strong>Connect Apps → Add Custom MCP</strong>, paste your private capability URL (<code>${safeEndpoint}/&lt;YOUR_TOKEN&gt;</code>). Then just speak: <em>"What is my heart rate right now?"</em></p>
+          <p>Open Grok → <strong>Connect Apps → Add Custom MCP</strong> and paste <code>${safeEndpoint}/&lt;YOUR_TOKEN&gt;</code>. No extra headers needed.</p>
         </div>
         <div class="agent-card">
           <h4>ChatGPT (Voice &amp; Chat) <span class="badge active">Remote MCP</span></h4>
-          <p>In ChatGPT → <strong>Settings → Connectors → Add Custom MCP</strong>, enter <code>${safeEndpoint}</code> with header <code>Authorization: Bearer &lt;YOUR_TOKEN&gt;</code>.</p>
+          <p>Open ChatGPT → <strong>Settings → Connectors → Add Custom MCP</strong>, enter <code>${safeEndpoint}</code> with header <code>Authorization: Bearer &lt;YOUR_TOKEN&gt;</code>.</p>
         </div>
         <div class="agent-card">
-          <h4>Claude (Desktop / Mobile / Code) <span class="badge active">Remote or Local</span></h4>
-          <p>Add <code>${safeEndpoint}</code> as a Custom Connector (Bearer auth) for mobile/voice, or use local <code>stdio</code> on your Mac.</p>
+          <h4>Claude (Desktop / Code / Mobile) <span class="badge active">Remote or Local</span></h4>
+          <p>Connect remotely via Custom Connector (Bearer auth) for mobile voice, or use the local server already configured on your Mac.</p>
         </div>
         <div class="agent-card">
           <h4>Gemini / Antigravity <span class="badge active">MCP Server</span></h4>
-          <p>Point your MCP config to <code>${safeEndpoint}</code> with Bearer auth, or run locally via <code>node dist/index.js serve</code>.</p>
+          <p>Already wired on your Mac, or connect remotely to <code>${safeEndpoint}</code> with Bearer auth.</p>
         </div>
       </div>
+    </div>
+  </section>
 
-      <div style="margin-top:18px;">
-        <div style="font-size:12.5px; font-weight:700; color:#cbd5e1;">Try Speaking or Typing These to Any Connected AI:</div>
-        <div class="prompt-chips">
-          <span class="prompt-chip">"What is my heart rate right now?"</span>
-          <span class="prompt-chip">"How many steps have I taken today?"</span>
-          <span class="prompt-chip">"Summarize my medical chart in plain English"</span>
-          <span class="prompt-chip">"Explain my active medications and conditions"</span>
-          <span class="prompt-chip">"Prepare 5 questions for my next doctor visit"</span>
+  <section id="view-tutorial" class="hidden">
+    <div class="panel">
+      <h3>How ChartBridge Works (Plain English)</h3>
+      <p style="color:var(--muted); font-size:14px; margin:0;">
+        ChartBridge is your private bridge between your <strong>Pixel Watch / Google Health</strong> data, your <strong>Epic MyChart / LiveWell</strong> medical chart, and the <strong>AI assistants</strong> you already use every day (Gemini, Claude, ChatGPT, and Grok). Everything stays encrypted on your own machine or private server—never sold, never shared, and strictly read-only.
+      </p>
+
+      <div class="step-list">
+        <div class="step-card">
+          <div class="step-num">1</div>
+          <h4>Refresh Live Vitals Anytime</h4>
+          <p>Instead of wasting API calls polling in the background 24/7, ChartBridge pulls fresh Heart Rate &amp; Steps automatically when you open this page (if older than 45 seconds) or whenever you click <strong>Refresh Live</strong>.</p>
         </div>
+        <div class="step-card">
+          <div class="step-num">2</div>
+          <h4>Connect Your Favorite AI</h4>
+          <p>Open the <strong>Connect AI Agents</strong> tab to link Gemini, Claude, ChatGPT, or Grok. When you ask an AI for your heart rate or steps, ChartBridge automatically grabs a fresh reading if the cache is over 1 minute old.</p>
+        </div>
+        <div class="step-card">
+          <div class="step-num">3</div>
+          <h4>Ask Plain-English Questions</h4>
+          <p>Speak or type everyday questions—summarize your chart, explain medical terms or prescriptions, spot sleep and heart-rate trends, or draft a smart list of questions before your next doctor visit.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h3>Everything You Can Do With ChartBridge</h3>
+      <div class="feature-grid">
+        <div class="feature-card">
+          <h4>Live Heart Rate &amp; Steps</h4>
+          <p>See your latest Pixel Watch heart rate, today's low/average/peak BPM curve, hourly step bars, and daily Activity Rings—right in your browser or by voice.</p>
+        </div>
+        <div class="feature-card">
+          <h4>All Medical Records in One Place</h4>
+          <p>View your Epic / LiveWell allergies, active medications, conditions, clinical vitals, immunizations, and full visit notes without digging through portals.</p>
+        </div>
+        <div class="feature-card">
+          <h4>Plain-English Explanations</h4>
+          <p>Ask your AI to translate medical jargon, explain why you take each medication, or clarify what a recent visit note means in everyday language.</p>
+        </div>
+        <div class="feature-card">
+          <h4>Doctor Visit Preparation</h4>
+          <p>Use the built-in <code>prepare_doctor_visit</code> prompt to generate a clean one-page summary of your recent vitals, medications, and 5 questions to ask your doctor.</p>
+        </div>
+        <div class="feature-card">
+          <h4>7, 30 &amp; 90-Day Trends</h4>
+          <p>Track resting heart rate, sleep duration, SpO2, weight, calories, active minutes, floors, and workouts over time—both visually here and via AI trend summaries.</p>
+        </div>
+        <div class="feature-card">
+          <h4>100% Private &amp; Read-Only</h4>
+          <p>Your records are sealed with AES-256-GCM encryption and protected by your private access token. AI agents can only read—never edit, delete, or message your doctor.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h3>Try Asking Your AI Assistant These Questions</h3>
+      <p style="color:var(--muted); font-size:13px; margin:0 0 8px;">Once connected, just speak or type any of these in Gemini, Claude, ChatGPT, or Grok:</p>
+      <div class="prompt-chips">
+        <span class="prompt-chip">"What is my heart rate right now?"</span>
+        <span class="prompt-chip">"How many steps have I taken today?"</span>
+        <span class="prompt-chip">"Summarize my medical chart in plain English."</span>
+        <span class="prompt-chip">"Explain my active medications and what each one is for."</span>
+        <span class="prompt-chip">"How has my sleep and resting heart rate looked over the last 30 days?"</span>
+        <span class="prompt-chip">"Help me prepare 5 questions for my next doctor's appointment."</span>
       </div>
     </div>
   </section>
@@ -539,22 +625,40 @@ export function renderDashboardHtml(mcpEndpointUrl: string): string {
   let currentDays = 30;
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
+  /* Theme toggle (Warm Linen Light default / Warm Charcoal Dark) */
+  const themeBtn = document.getElementById("btn-theme");
+  function applyTheme(t) {
+    if (t === "dark") {
+      document.documentElement.setAttribute("data-theme", "dark");
+      themeBtn.textContent = "Light Mode";
+    } else {
+      document.documentElement.removeAttribute("data-theme");
+      themeBtn.textContent = "Dark Mode";
+    }
+    try { localStorage.setItem("cb_theme", t); } catch {}
+  }
+  try { applyTheme(localStorage.getItem("cb_theme") || "light"); } catch { applyTheme("light"); }
+  themeBtn.addEventListener("click", () => {
+    const isDark = document.documentElement.getAttribute("data-theme") === "dark";
+    applyTheme(isDark ? "light" : "dark");
+  });
+
   const COLOR_BY_TYPE = {
-    "heart-rate": "#fb7185",
-    "resting-heart-rate": "#f43f5e",
-    "spo2": "#38bdf8",
-    "steps": "#38bdf8",
-    "distance": "#22d3ee",
-    "active-minutes": "#34d399",
-    "floors": "#10b981",
-    "calories": "#fbbf24",
-    "sleep": "#a78bfa",
-    "weight": "#60a5fa",
-    "body-fat": "#818cf8",
-    "exercise": "#2dd4bf",
-    "heart-rate-zone": "#fb923c",
-    "hrv": "#c084fc",
-    "respiratory-rate": "#38bdf8",
+    "heart-rate": "#d94848",
+    "resting-heart-rate": "#c93b3b",
+    "spo2": "#0f766e",
+    "steps": "#1f7a5c",
+    "distance": "#2e9b74",
+    "active-minutes": "#4d7c0f",
+    "floors": "#65a30d",
+    "calories": "#d97706",
+    "sleep": "#7c5cbf",
+    "weight": "#8c6239",
+    "body-fat": "#a16207",
+    "exercise": "#15803d",
+    "heart-rate-zone": "#ea580c",
+    "hrv": "#9333ea",
+    "respiratory-rate": "#0f766e",
   };
 
   function fmtNum(v, unit) {
@@ -580,14 +684,14 @@ export function renderDashboardHtml(mcpEndpointUrl: string): string {
 
   function activityRingsSvg(steps, activeMin, cals) {
     const rings = [
-      { pct: Math.min(1, (steps || 0) / 10000), r: 34, color: "#38bdf8" },
-      { pct: Math.min(1, (activeMin || 0) / 30), r: 25, color: "#34d399" },
-      { pct: Math.min(1, (cals || 0) / 2200), r: 16, color: "#fbbf24" },
+      { pct: Math.min(1, (steps || 0) / 10000), r: 34, color: "#1f7a5c" },
+      { pct: Math.min(1, (activeMin || 0) / 30), r: 25, color: "#65a30d" },
+      { pct: Math.min(1, (cals || 0) / 2200), r: 16, color: "#d97706" },
     ];
     const parts = rings.map((rg) => {
       const c = 2 * Math.PI * rg.r;
       const off = c * (1 - Math.max(0.02, rg.pct));
-      return '<circle cx="44" cy="44" r="' + rg.r + '" fill="none" stroke="rgba(148,163,184,0.16)" stroke-width="6"></circle>' +
+      return '<circle cx="44" cy="44" r="' + rg.r + '" fill="none" stroke="var(--ring-track)" stroke-width="6"></circle>' +
         '<circle cx="44" cy="44" r="' + rg.r + '" fill="none" stroke="' + rg.color + '" stroke-width="6" stroke-linecap="round" stroke-dasharray="' + c.toFixed(1) + '" stroke-dashoffset="' + off.toFixed(1) + '" transform="rotate(-90 44 44)"></circle>';
     }).join("");
     return '<svg width="88" height="88" viewBox="0 0 88 88" style="flex-shrink:0;">' + parts + '</svg>';
@@ -609,10 +713,10 @@ export function renderDashboardHtml(mcpEndpointUrl: string): string {
     const first = coords[0], last = coords[coords.length - 1];
     const areaPts = first[0].toFixed(1) + "," + (h - pad) + " " + linePts + " " + last[0].toFixed(1) + "," + (h - pad);
     return '<svg class="live-chart" viewBox="0 0 ' + w + ' ' + h + '" preserveAspectRatio="none">' +
-      '<defs><linearGradient id="hrGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#fb7185" stop-opacity="0.38"/><stop offset="100%" stop-color="#fb7185" stop-opacity="0.02"/></linearGradient></defs>' +
+      '<defs><linearGradient id="hrGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#d94848" stop-opacity="0.30"/><stop offset="100%" stop-color="#d94848" stop-opacity="0.02"/></linearGradient></defs>' +
       '<polygon points="' + areaPts + '" fill="url(#hrGrad)"></polygon>' +
-      '<polyline fill="none" stroke="#fb7185" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" points="' + linePts + '"></polyline>' +
-      '<circle cx="' + last[0].toFixed(1) + '" cy="' + last[1].toFixed(1) + '" r="4" fill="#fff" stroke="#fb7185" stroke-width="2.5"></circle>' +
+      '<polyline fill="none" stroke="#d94848" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" points="' + linePts + '"></polyline>' +
+      '<circle cx="' + last[0].toFixed(1) + '" cy="' + last[1].toFixed(1) + '" r="4" fill="#ffffff" stroke="#d94848" stroke-width="2.5"></circle>' +
       '</svg>';
   }
 
@@ -625,12 +729,10 @@ export function renderDashboardHtml(mcpEndpointUrl: string): string {
       const bh = item.steps > 0 ? Math.max(4, (item.steps / max) * (h - pad * 2)) : 3;
       const x = pad + i * stepW + 1.5;
       const y = h - pad - bh;
-      const fill = item.steps > 0 ? "url(#stepGrad)" : "rgba(148,163,184,0.16)";
-      return '<rect x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + Math.max(3, stepW - 3).toFixed(1) + '" height="' + bh.toFixed(1) + '" rx="3" fill="' + fill + '"><title>' + item.hour + ':00 — ' + item.steps + ' steps</title></rect>';
+      const fill = item.steps > 0 ? "#1f7a5c" : "var(--ring-track)";
+      return '<rect x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + Math.max(3, stepW - 3).toFixed(1) + '" height="' + bh.toFixed(1) + '" rx="3" fill="' + fill + '" opacity="' + (item.steps > 0 ? "0.9" : "0.7") + '"><title>' + item.hour + ':00 — ' + item.steps + ' steps</title></rect>';
     }).join("");
-    return '<svg class="live-chart" viewBox="0 0 ' + w + ' ' + h + '" preserveAspectRatio="none">' +
-      '<defs><linearGradient id="stepGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#38bdf8"/><stop offset="100%" stop-color="#0284c7"/></linearGradient></defs>' +
-      bars + '</svg>';
+    return '<svg class="live-chart" viewBox="0 0 ' + w + ' ' + h + '" preserveAspectRatio="none">' + bars + '</svg>';
   }
 
   function sparkSvg(daily, isBar, color) {
@@ -646,7 +748,7 @@ export function renderDashboardHtml(mcpEndpointUrl: string): string {
         const bh = Math.max(3, ((v - min) / span) * (h - pad * 2));
         const x = pad + i * ((w - pad * 2) / vals.length);
         const y = h - pad - bh;
-        return '<rect x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + bh.toFixed(1) + '" rx="2.5" fill="' + color + '" opacity="0.88"><title>' + daily[i].date + ': ' + v + '</title></rect>';
+        return '<rect x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + bh.toFixed(1) + '" rx="2.5" fill="' + color + '" opacity="0.85"><title>' + daily[i].date + ': ' + v + '</title></rect>';
       }).join("");
       return '<svg class="spark" viewBox="0 0 ' + w + ' ' + h + '" preserveAspectRatio="none">' + rects + "</svg>";
     }
@@ -679,9 +781,10 @@ export function renderDashboardHtml(mcpEndpointUrl: string): string {
     setPill("pill-epic", "Epic / LiveWell", bySource["epic-fhir"]);
   }
 
-  async function loadLive() {
+  async function loadLive(mode) {
     const tz = new Date().getTimezoneOffset();
-    const res = await fetch("/api/live?tzOffsetMinutes=" + encodeURIComponent(tz));
+    const qs = mode === "force" ? "&force=1" : mode === "fresh" ? "&fresh=1" : "";
+    const res = await fetch("/api/live?tzOffsetMinutes=" + encodeURIComponent(tz) + qs);
     if (!res.ok) return;
     const d = await res.json();
 
@@ -700,7 +803,7 @@ export function renderDashboardHtml(mcpEndpointUrl: string): string {
         '<span class="stat-pill num">Low ' + d.todayHeartRate.min + '</span>' +
         '<span class="stat-pill num">Avg ' + d.todayHeartRate.avg + '</span>' +
         '<span class="stat-pill num">Peak ' + d.todayHeartRate.max + '</span>' +
-        '<span class="stat-pill num">' + d.todayHeartRate.count + ' pts</span>';
+        '<span class="stat-pill num">' + d.todayHeartRate.count + ' readings</span>';
     } else {
       hrPills.innerHTML = '<span class="stat-pill">Waiting for watch sync today</span>';
     }
@@ -712,18 +815,18 @@ export function renderDashboardHtml(mcpEndpointUrl: string): string {
     document.getElementById("live-steps-sub").textContent = Math.round((stepsTotal / Math.max(stepsGoal, 1)) * 100) + "% of " + Number(stepsGoal).toLocaleString() + " goal · " + d.today;
     document.getElementById("live-steps-ring").innerHTML = activityRingsSvg(stepsTotal, d.todayActiveMinutes, d.todayCalories);
     document.getElementById("live-ring-legend").innerHTML =
-      '<span><span class="ring-dot" style="background:#38bdf8"></span>Steps ' + Math.round((stepsTotal / 10000) * 100) + '%</span>' +
-      '<span><span class="ring-dot" style="background:#34d399"></span>Active ' + (d.todayActiveMinutes ?? 0) + 'm / 30m</span>' +
-      '<span><span class="ring-dot" style="background:#fbbf24"></span>Calories ' + (d.todayCalories ?? 0) + ' kcal</span>';
+      '<span><span class="ring-dot" style="background:#1f7a5c"></span>Steps ' + Math.round((stepsTotal / 10000) * 100) + '%</span>' +
+      '<span><span class="ring-dot" style="background:#65a30d"></span>Active ' + (d.todayActiveMinutes ?? 0) + 'm / 30m</span>' +
+      '<span><span class="ring-dot" style="background:#d97706"></span>Calories ' + (d.todayCalories ?? 0) + ' kcal</span>';
     document.getElementById("live-steps-chart").innerHTML = hourlyStepsSvg(d.todaySteps ? d.todaySteps.hourly : []);
 
     const minis = [
-      { label: "Active Min", val: d.todayActiveMinutes, unit: "min", color: "#34d399" },
-      { label: "Calories", val: d.todayCalories, unit: "kcal", color: "#fbbf24" },
-      { label: "Floors", val: d.todayFloors, unit: "floors", color: "#10b981" },
-      { label: "Resting HR", val: d.latestRestingHr ? d.latestRestingHr.value : null, unit: "bpm", color: "#fb7185" },
-      { label: "Blood Oxygen", val: d.latestSpo2 ? d.latestSpo2.value : null, unit: "%", color: "#38bdf8" },
-      { label: "Last Sleep", val: d.latestSleep ? d.latestSleep.value : null, unit: "min", color: "#a78bfa" },
+      { label: "Active Min", val: d.todayActiveMinutes, unit: "min", color: "#4d7c0f" },
+      { label: "Calories", val: d.todayCalories, unit: "kcal", color: "#d97706" },
+      { label: "Floors", val: d.todayFloors, unit: "floors", color: "#65a30d" },
+      { label: "Resting HR", val: d.latestRestingHr ? d.latestRestingHr.value : null, unit: "bpm", color: "#d94848" },
+      { label: "Blood Oxygen", val: d.latestSpo2 ? d.latestSpo2.value : null, unit: "%", color: "#0f766e" },
+      { label: "Last Sleep", val: d.latestSleep ? d.latestSleep.value : null, unit: "min", color: "#7c5cbf" },
     ];
     document.getElementById("live-mini-row").innerHTML = minis.map((m) => {
       const txt = m.val === null || m.val === undefined ? "—" : fmtNum(m.val, m.unit);
@@ -732,10 +835,8 @@ export function renderDashboardHtml(mcpEndpointUrl: string): string {
         '<div class="mini-val num">' + esc(txt) + '<span>' + esc(u) + '</span></div></div>';
     }).join("");
 
-    const badgeText = document.getElementById("live-badge-text");
-    if (badgeText) badgeText.textContent = d.autoSyncSeconds > 0 ? "Live · Auto-sync " + d.autoSyncSeconds + "s" : "Live";
     const upd = document.getElementById("live-updated");
-    if (upd) upd.textContent = d.lastSyncAt ? "Synced " + timeAgo(d.lastSyncAt) : "Not synced yet";
+    if (upd) upd.textContent = d.lastSyncAt ? "Synced " + timeAgo(d.lastSyncAt) + " · Tap Refresh Live anytime" : "Not synced yet";
   }
 
   async function loadOverview() {
@@ -752,7 +853,7 @@ export function renderDashboardHtml(mcpEndpointUrl: string): string {
     empty.classList.add("hidden");
     grid.innerHTML = data.metrics.map((m) => {
       const isBar = m.aggregation === "daily-sum";
-      const color = COLOR_BY_TYPE[m.type] || "#38bdf8";
+      const color = COLOR_BY_TYPE[m.type] || "#1f7a5c";
       const valText = fmtNum(m.latestValue, m.unit);
       const unitLabel = m.unit === "min" && m.latestValue >= 90 ? "" : m.unit;
       return '<div class="card">' +
@@ -848,7 +949,7 @@ export function renderDashboardHtml(mcpEndpointUrl: string): string {
       document.querySelectorAll(".tab").forEach((b) => b.classList.remove("active"));
       btn.classList.add("active");
       const target = btn.dataset.tab;
-      ["google", "chart", "search", "agents"].forEach((t) => {
+      ["google", "chart", "search", "agents", "tutorial"].forEach((t) => {
         document.getElementById("view-" + t).classList.toggle("hidden", t !== target);
       });
     });
@@ -905,17 +1006,14 @@ export function renderDashboardHtml(mcpEndpointUrl: string): string {
   liveSyncBtn.addEventListener("click", async () => {
     const status = document.getElementById("sync-status");
     liveSyncBtn.disabled = true;
-    status.textContent = "Refreshing live...";
+    status.textContent = "Pulling fresh watch data...";
     try {
-      const res = await fetch("/api/sync?mode=live", { method: "POST" });
-      if (res.ok) {
-        status.textContent = "Live vitals updated.";
-        await Promise.all([loadLive(), loadOverview()]);
-      } else {
-        status.textContent = "Live refresh failed";
-      }
+      await loadLive("force");
+      await Promise.all([loadOverview(), loadRecords()]);
+      status.textContent = "Updated!";
+      setTimeout(() => { status.textContent = ""; }, 3000);
     } catch {
-      status.textContent = "Live refresh failed";
+      status.textContent = "Refresh failed";
     } finally {
       liveSyncBtn.disabled = false;
     }
@@ -925,7 +1023,7 @@ export function renderDashboardHtml(mcpEndpointUrl: string): string {
   syncBtn.addEventListener("click", async () => {
     const status = document.getElementById("sync-status");
     syncBtn.disabled = true;
-    status.textContent = "Syncing...";
+    status.textContent = "Full sync...";
     try {
       const res = await fetch("/api/sync", { method: "POST" });
       const data = await res.json();
@@ -943,10 +1041,8 @@ export function renderDashboardHtml(mcpEndpointUrl: string): string {
     }
   });
 
-  Promise.all([loadLive(), loadOverview(), loadRecords()]);
-  setInterval(() => {
-    if (!document.hidden) void loadLive();
-  }, 30000);
+  /* On-demand fresh load on open — zero wasteful background polling */
+  Promise.all([loadLive("fresh"), loadOverview(), loadRecords()]);
 })();
 </script>
 </body>
