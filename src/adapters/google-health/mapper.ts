@@ -80,7 +80,7 @@ const META: Record<VitalListDataType, { type: VitalType; label: string }> = {
   steps: { type: "steps", label: "Steps" },
   distance: { type: "distance", label: "Distance" },
   exercise: { type: "exercise", label: "Exercise session" },
-  "heart-rate-variability": { type: "hrv", label: "Heart rate variability" },
+  "daily-heart-rate-variability": { type: "hrv", label: "Heart rate variability" },
   "daily-respiratory-rate": { type: "respiratory-rate", label: "Respiratory rate" },
   "daily-heart-rate-zones": { type: "heart-rate-zone", label: "Daily HR zones" },
   "body-fat": { type: "body-fat", label: "Body fat" },
@@ -105,6 +105,7 @@ export function mapDataPoint(dataType: VitalListDataType, dp: DataPoint, fetched
   let effectiveDate: string | undefined;
   let effectiveEnd: string | undefined;
   let components: VitalComponent[] | undefined;
+  let details: Record<string, unknown> | undefined;
 
   switch (dataType) {
     case "heart-rate":
@@ -134,8 +135,16 @@ export function mapDataPoint(dataType: VitalListDataType, dp: DataPoint, fetched
       unit = "%";
       effectiveDate = sampleTime(payload);
       break;
-    case "heart-rate-variability":
-      value = num(payload, "rootMeanSquareOfSuccessiveDifferencesMilliseconds", "dailyRmssd", "rmssdMs", "milliseconds", "ms");
+    case "daily-heart-rate-variability":
+      value = num(
+        payload,
+        "averageHeartRateVariabilityMilliseconds",
+        "rootMeanSquareOfSuccessiveDifferencesMilliseconds",
+        "dailyRmssd",
+        "rmssdMs",
+        "milliseconds",
+        "ms",
+      );
       unit = "ms";
       effectiveDate = civilDate(payload.date) ?? sampleTime(payload) ?? interval(payload).start;
       break;
@@ -176,10 +185,83 @@ export function mapDataPoint(dataType: VitalListDataType, dp: DataPoint, fetched
       const iv = interval(payload);
       effectiveDate = iv.start;
       effectiveEnd = iv.end;
-      if (iv.start && iv.end) {
+      const summary = isObj(payload.summary) ? payload.summary : undefined;
+      const metaObj = isObj(payload.metadata) ? payload.metadata : undefined;
+      const minutesAsleep = summary ? num(summary, "minutesAsleep") : undefined;
+      if (minutesAsleep !== undefined) {
+        value = Math.round(minutesAsleep);
+        unit = "min";
+      } else if (iv.start && iv.end) {
         value = Math.round((Date.parse(iv.end) - Date.parse(iv.start)) / 60_000);
         unit = "min";
       }
+
+      const stageMinutes: Record<string, number> = { awake: 0, rem: 0, light: 0, deep: 0 };
+      const stagesOut: Array<{ type: string; startTime: string; endTime?: string; minutes: number }> = [];
+      let awakeCount = 0;
+
+      if (Array.isArray(payload.stages)) {
+        for (const st of payload.stages) {
+          if (!isObj(st)) continue;
+          const rawType = typeof st.type === "string" ? st.type.toUpperCase() : "";
+          const stStart = typeof st.startTime === "string" ? st.startTime : undefined;
+          const stEnd = typeof st.endTime === "string" ? st.endTime : undefined;
+          if (!rawType || !stStart) continue;
+          const mins =
+            stEnd && !Number.isNaN(Date.parse(stEnd)) && !Number.isNaN(Date.parse(stStart))
+              ? Math.max(0, Math.round((Date.parse(stEnd) - Date.parse(stStart)) / 60_000))
+              : 0;
+          stagesOut.push({ type: rawType, startTime: stStart, endTime: stEnd, minutes: mins });
+          if (rawType === "AWAKE") {
+            awakeCount += 1;
+            stageMinutes.awake = (stageMinutes.awake ?? 0) + mins;
+          } else if (rawType === "REM") {
+            stageMinutes.rem = (stageMinutes.rem ?? 0) + mins;
+          } else if (rawType === "LIGHT" || rawType === "ASLEEP") {
+            stageMinutes.light = (stageMinutes.light ?? 0) + mins;
+          } else if (rawType === "DEEP") {
+            stageMinutes.deep = (stageMinutes.deep ?? 0) + mins;
+          }
+        }
+      }
+
+      if (summary && Array.isArray(summary.stagesSummary)) {
+        for (const ss of summary.stagesSummary) {
+          if (!isObj(ss)) continue;
+          const rawType = typeof ss.type === "string" ? ss.type.toUpperCase() : "";
+          const mins = num(ss, "minutes");
+          const cnt = num(ss, "count");
+          if (rawType === "AWAKE") {
+            if (mins !== undefined && stageMinutes.awake === 0) stageMinutes.awake = Math.round(mins);
+            if (cnt !== undefined && awakeCount === 0) awakeCount = Math.round(cnt);
+          } else if (rawType === "REM" && mins !== undefined && stageMinutes.rem === 0) {
+            stageMinutes.rem = Math.round(mins);
+          } else if (rawType === "LIGHT" && mins !== undefined && stageMinutes.light === 0) {
+            stageMinutes.light = Math.round(mins);
+          } else if (rawType === "DEEP" && mins !== undefined && stageMinutes.deep === 0) {
+            stageMinutes.deep = Math.round(mins);
+          }
+        }
+      }
+
+      const outOfBedCount = Array.isArray(payload.outOfBedSegments) ? payload.outOfBedSegments.length : 0;
+      details = {
+        bedtime: iv.start,
+        wakeTime: iv.end,
+        minutesAsleep: minutesAsleep ?? value,
+        minutesAwake: summary ? num(summary, "minutesAwake") ?? stageMinutes.awake : stageMinutes.awake,
+        minutesInBed:
+          summary && num(summary, "minutesInBed") !== undefined
+            ? num(summary, "minutesInBed")
+            : iv.start && iv.end
+              ? Math.round((Date.parse(iv.end) - Date.parse(iv.start)) / 60_000)
+              : value,
+        awakeCount,
+        outOfBedCount,
+        mainSleep: typeof metaObj?.mainSleep === "boolean" ? metaObj.mainSleep : undefined,
+        stageMinutes,
+        stages: stagesOut.slice(0, 120),
+      };
       break;
     }
     case "steps": {
@@ -214,6 +296,22 @@ export function mapDataPoint(dataType: VitalListDataType, dp: DataPoint, fetched
         value = Math.round((Date.parse(iv.end) - Date.parse(iv.start)) / 60_000);
         unit = "min";
       }
+      const ms = isObj(payload.metricsSummary) ? payload.metricsSummary : undefined;
+      if (ms || exerciseType) {
+        const distMm = ms ? num(ms, "distanceMillimeters") : undefined;
+        details = {
+          exerciseType: exerciseType ?? "WORKOUT",
+          startTime: iv.start,
+          endTime: iv.end,
+          activeMinutes: value,
+          caloriesKcal: ms ? num(ms, "caloriesKcal", "calories") : undefined,
+          steps: ms ? num(ms, "steps") : undefined,
+          distanceMeters: distMm !== undefined ? Math.round((distMm / 1000) * 10) / 10 : ms ? num(ms, "distanceMeters") : undefined,
+          avgHeartRate: ms ? num(ms, "averageHeartRateBeatsPerMinute", "avgHeartRate") : undefined,
+          maxHeartRate: ms ? num(ms, "maxHeartRateBeatsPerMinute", "maxHeartRate") : undefined,
+          activeZoneMinutes: ms ? num(ms, "activeZoneMinutes") : undefined,
+        };
+      }
       break;
     }
   }
@@ -226,6 +324,7 @@ export function mapDataPoint(dataType: VitalListDataType, dp: DataPoint, fetched
     value,
     unit,
     components,
+    details,
     effectiveDate,
     effectiveEnd,
     codes: [],

@@ -112,6 +112,8 @@ export interface Vital {
   unit?: string;
   /** Multi-component vitals such as blood pressure (systolic/diastolic). */
   components?: VitalComponent[];
+  /** Optional granular structured details (e.g. sleep stages/wake-up count, workout metricsSummary). */
+  details?: Record<string, unknown>;
   effectiveDate: string;
   effectiveEnd?: string;
   codes: CodedValue[];

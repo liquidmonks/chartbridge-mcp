@@ -340,6 +340,7 @@ export async function startHttp(ctx: ToolContext, log: Logger, opts: HttpOptions
     // Read-only dashboard APIs & manual sync (all require auth when authToken is set).
     if (
       url.pathname === "/api/live" ||
+      url.pathname === "/api/detail" ||
       url.pathname === "/api/overview" ||
       url.pathname === "/api/records" ||
       url.pathname === "/api/search" ||
@@ -349,6 +350,29 @@ export async function startHttp(ctx: ToolContext, log: Logger, opts: HttpOptions
         res.writeHead(401, { "Content-Type": "application/json" }).end(JSON.stringify({ error: "Unauthorized" }));
         return;
       }
+    }
+
+    if (url.pathname === "/api/detail") {
+      if (req.method !== "GET") {
+        res.writeHead(405, { Allow: "GET", "Content-Type": "application/json" }).end(JSON.stringify({ error: "Method not allowed" }));
+        return;
+      }
+      const type = url.searchParams.get("type") ?? "";
+      const rawHours = Number(url.searchParams.get("hours") ?? "24");
+      const rawBucket = url.searchParams.get("bucketMinutes");
+      const bucketMinutes = rawBucket ? Number(rawBucket) : undefined;
+      try {
+        const result = runTool("query_vitals_range", ctx, {
+          type,
+          hoursBack: Number.isFinite(rawHours) ? Math.min(Math.max(rawHours, 0.5), 24 * 90) : 24,
+          bucketMinutes: bucketMinutes && Number.isInteger(bucketMinutes) ? bucketMinutes : undefined,
+          limit: 200,
+        });
+        res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(result));
+      } catch (err) {
+        res.writeHead(400, { "Content-Type": "application/json" }).end(JSON.stringify({ error: safeErrorMessage(err) }));
+      }
+      return;
     }
 
     if (url.pathname === "/api/live") {

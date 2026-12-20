@@ -44,7 +44,7 @@ export const VITAL_LIST_DATA_TYPES = [
 export const EXTRA_LIST_DATA_TYPES = [
   "distance",
   "exercise",
-  "heart-rate-variability",
+  "daily-heart-rate-variability",
   "daily-respiratory-rate",
   "daily-heart-rate-zones",
   "body-fat",
