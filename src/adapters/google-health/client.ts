@@ -45,7 +45,41 @@ const RollupResponseSchema = z
 
 const DATA_TYPE_PATTERN = /^[a-z][a-z0-9-]{1,63}$/;
 
-/** Converts kebab-case data type IDs to the camelCase field used in filters/payloads. */
+/**
+ * Filter record kinds per https://developers.google.com/health/filters. Each kind accepts a
+ * different time field; anything else is rejected with
+ * INVALID_DATA_POINT_FILTER_DATA_TYPE_RESTRICTION.
+ */
+const SAMPLE_TYPES = new Set(["heart-rate", "oxygen-saturation", "weight", "body-fat", "blood-glucose", "height"]);
+const DAILY_TYPE = /^daily-/;
+
+/** Data type ID in the snake_case form filters require (e.g. `daily_resting_heart_rate`). */
+export function filterField(dataType: string): string {
+  return dataType.replace(/-/g, "_");
+}
+
+/** Builds the `[start, end)` list filter for a data type using the field its record kind supports. */
+export function listFilter(dataType: string, range: { start: Date; end: Date }): string {
+  const f = filterField(dataType);
+  let field: string;
+  let lo: string;
+  let hi: string;
+  if (DAILY_TYPE.test(dataType)) {
+    // Daily summaries filter on a civil date; end is exclusive, so include today.
+    field = `${f}.date`;
+    lo = range.start.toISOString().slice(0, 10);
+    hi = new Date(range.end.getTime() + 86_400_000).toISOString().slice(0, 10);
+  } else {
+    if (SAMPLE_TYPES.has(dataType)) field = `${f}.sample_time.physical_time`;
+    else if (dataType === "sleep") field = `${f}.interval.end_time`;
+    else field = `${f}.interval.start_time`;
+    lo = range.start.toISOString();
+    hi = range.end.toISOString();
+  }
+  return `${field} >= "${lo}" AND ${field} < "${hi}"`;
+}
+
+/** Converts kebab-case data type IDs to the camelCase field used in response payloads. */
 export function dataTypeField(dataType: string): string {
   return dataType.replace(/-([a-z0-9])/g, (_, c: string) => c.toUpperCase());
 }
@@ -117,14 +151,7 @@ export class GoogleHealthClient {
     if (isRollupOnly(dataType)) {
       throw new GoogleHealthError(`"${dataType}" is rollup-only; use dailyRollUp instead of list`);
     }
-    const field = dataTypeField(dataType);
-    // Sample types filter on sample_time; interval/session types filter on interval.
-    const timeField = ["heart-rate", "oxygen-saturation", "weight"].includes(dataType)
-      ? "sample_time.physical_time"
-      : "interval.start_time";
-    const filter =
-      `${field}.${timeField} >= "${range.start.toISOString()}" AND ` +
-      `${field}.${timeField} < "${range.end.toISOString()}"`;
+    const filter = listFilter(dataType, range);
 
     const out: DataPoint[] = [];
     let pageToken: string | undefined;
