@@ -21,9 +21,10 @@ const call = (name: (typeof TOOL_NAMES)[number], args: unknown = {}) => runTool(
 type Summary = ReturnType<typeof handlers.get_patient_summary>;
 
 describe("tool handlers (synthetic data)", () => {
-  it("exposes exactly the seven v1 read-only tools", () => {
+  it("exposes all eight read-only tools", () => {
     expect([...TOOL_NAMES].sort()).toEqual(
       [
+        "get_google_health_overview",
         "get_patient_summary",
         "get_visit_notes",
         "list_conditions",
@@ -46,6 +47,20 @@ describe("tool handlers (synthetic data)", () => {
     const googleOnly = runTool("get_patient_summary", ctx, { includeSources: ["google-health"] }) as Summary;
     expect(googleOnly.demographics).toBeNull();
     expect(googleOnly.counts.activeMedications).toBe(0);
+  });
+
+  it("get_google_health_overview aggregates daily totals and averages for Google Health metrics", () => {
+    const overview = runTool("get_google_health_overview", ctx, { days: 30 }) as ReturnType<
+      typeof handlers.get_google_health_overview
+    >;
+    expect(overview.windowDays).toBe(30);
+    expect(overview.totalDataPoints).toBeGreaterThanOrEqual(9);
+    const byType = new Map(overview.metrics.map((m) => [m.type, m]));
+    expect(byType.get("steps")?.latestValue).toBe(8421);
+    expect(byType.get("active-minutes")?.latestValue).toBe(42);
+    expect(byType.get("calories")?.latestValue).toBe(2180);
+    expect(byType.get("floors")?.latestValue).toBe(9);
+    expect(overview.notice).toMatch(/not a medical device/);
   });
 
   it("list_medications filters by status", () => {
@@ -106,19 +121,27 @@ describe("tool handlers (synthetic data)", () => {
 });
 
 describe("MCP server (in-memory client)", () => {
-  it("lists all tools with read-only annotations and serves structured results", async () => {
+  it("lists all tools with read-only annotations, exposes chart prompts, and serves structured results", async () => {
     const server = createMcpServer(ctx);
     const client = new Client({ name: "chartbridge-test-client", version: "0.0.0" });
     const [clientT, serverT] = InMemoryTransport.createLinkedPair();
     await Promise.all([server.connect(serverT), client.connect(clientT)]);
 
     const { tools } = await client.listTools();
-    expect(tools).toHaveLength(7);
+    expect(tools).toHaveLength(8);
     for (const t of tools) {
       expect(t.annotations?.readOnlyHint).toBe(true);
       expect(t.annotations?.destructiveHint).toBe(false);
       expect(t.name).not.toMatch(/create|update|delete|write|send/);
     }
+
+    const { prompts } = await client.listPrompts();
+    expect(prompts.map((p) => p.name).sort()).toEqual([
+      "explain_medications_and_conditions",
+      "prepare_doctor_visit",
+      "review_google_health_trends",
+      "summarize_chart",
+    ]);
 
     const res = await client.callTool({ name: "list_conditions", arguments: { clinicalStatus: "active" } });
     expect(res.isError).toBeFalsy();

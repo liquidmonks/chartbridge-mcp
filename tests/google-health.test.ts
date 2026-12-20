@@ -89,8 +89,23 @@ describe("listFilter (per Google's filter record kinds)", () => {
 });
 
 describe("GoogleHealthAdapter", () => {
-  it("normalizes synthetic vitals (HR, resting HR, SpO2, weight kg, sleep minutes, steps)", async () => {
-    const { fetch } = mockFetch(routes);
+  const fullRoutes = [
+    ...routes,
+    (url: URL) => (/\/dataPoints$/.test(url.pathname) ? { json: { dataPoints: [] } } : undefined),
+    (url: URL) =>
+      url.pathname.endsWith("/dataTypes/total-calories/dataPoints:dailyRollUp")
+        ? { json: { rollupDataPoints: [{ date: { year: 2026, month: 12, day: 13 }, totalCalories: { kcalSum: 2240 } }] } }
+        : url.pathname.endsWith("/dataTypes/active-minutes/dataPoints:dailyRollUp")
+          ? { json: { rollupDataPoints: [{ date: { year: 2026, month: 12, day: 13 }, activeMinutes: { activeMinutesSum: 38 } }] } }
+          : url.pathname.endsWith("/dataTypes/floors/dataPoints:dailyRollUp")
+            ? { json: { rollupDataPoints: [{ date: { year: 2026, month: 12, day: 13 }, floors: { countSum: 11 } }] } }
+            : /\/dataPoints:dailyRollUp$/.test(url.pathname)
+              ? { json: { rollupDataPoints: [] } }
+              : undefined,
+  ];
+
+  it("normalizes synthetic vitals and dailyRollUp metrics (HR, resting HR, SpO2, weight, sleep, steps, calories, active minutes, floors)", async () => {
+    const { fetch } = mockFetch(fullRoutes);
     const adapter = new GoogleHealthAdapter({
       client: new GoogleHealthClient({ getAccessToken: token, fetchImpl: fetch }),
       grantedScopes: [...GOOGLE_HEALTH_READ_SCOPES],
@@ -107,11 +122,14 @@ describe("GoogleHealthAdapter", () => {
     expect(byType.sleep?.[0]).toMatchObject({ value: 450, unit: "min" });
     expect(byType.steps).toHaveLength(1); // unknown shape skipped
     expect(byType.steps?.[0]?.value).toBe(8421);
+    expect(byType.calories?.[0]).toMatchObject({ value: 2240, unit: "kcal", effectiveDate: "2026-12-13" });
+    expect(byType["active-minutes"]?.[0]).toMatchObject({ value: 38, unit: "min" });
+    expect(byType.floors?.[0]).toMatchObject({ value: 11, unit: "floors" });
     expect(records.vitals.every((v) => v.attribution.source === "google-health")).toBe(true);
   });
 
   it("skips data types whose scope was not granted", async () => {
-    const { fetch, calls } = mockFetch(routes);
+    const { fetch, calls } = mockFetch(fullRoutes);
     const adapter = new GoogleHealthAdapter({
       client: new GoogleHealthClient({ getAccessToken: token, fetchImpl: fetch }),
       grantedScopes: [GOOGLE_HEALTH_READ_SCOPES[2]], // sleep only
@@ -120,7 +138,7 @@ describe("GoogleHealthAdapter", () => {
     const { records, warnings } = await adapter.fetchAll();
     expect(records.vitals.map((v) => v.type)).toEqual(["sleep"]);
     expect(calls).toHaveLength(1);
-    expect(warnings.length).toBe(5);
+    expect(warnings.length).toBe(16);
   });
 
   it("skips a data type Google rejects as INVALID_ARGUMENT and keeps syncing the rest", async () => {
@@ -129,7 +147,7 @@ describe("GoogleHealthAdapter", () => {
         url.pathname.endsWith("/dataTypes/sleep/dataPoints")
           ? { status: 400, json: { error: { status: "INVALID_ARGUMENT", message: "Invalid filter data type restriction." } } }
           : undefined,
-      ...routes,
+      ...fullRoutes,
     ]);
     const adapter = new GoogleHealthAdapter({
       client: new GoogleHealthClient({ getAccessToken: token, fetchImpl: fetch }),

@@ -84,10 +84,18 @@ export type VitalType =
   | "weight"
   | "height"
   | "bmi"
+  | "body-fat"
   | "body-temperature"
   | "respiratory-rate"
+  | "hrv"
   | "sleep"
   | "steps"
+  | "distance"
+  | "active-minutes"
+  | "calories"
+  | "floors"
+  | "heart-rate-zone"
+  | "exercise"
   | "other";
 
 export interface VitalComponent {

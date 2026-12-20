@@ -5,7 +5,9 @@ import { createServer as createHttpServer, type IncomingMessage, type Server as 
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+import { z } from "zod";
 import type { Logger } from "../logger.js";
+import { renderDashboardHtml } from "../web/dashboard.js";
 import { allowedHostHeaders, allowedOrigins, assertBindHostAllowed, isAllowedHostHeader, isAllowedOrigin } from "./http-guard.js";
 import { safeErrorMessage } from "./sanitize.js";
 import { TOOL_METADATA, TOOL_NAMES, inputSchemas, runTool, type ToolContext } from "./tools.js";
@@ -13,14 +15,23 @@ import { TOOL_METADATA, TOOL_NAMES, inputSchemas, runTool, type ToolContext } fr
 export const SERVER_NAME = "chartbridge-mcp";
 export const SERVER_VERSION = "0.1.0";
 
+export const PROMPT_NAMES = [
+  "summarize_chart",
+  "explain_medications_and_conditions",
+  "review_google_health_trends",
+  "prepare_doctor_visit",
+] as const;
+
 export function createMcpServer(ctx: ToolContext, log?: Logger): McpServer {
   const server = new McpServer(
     { name: SERVER_NAME, version: SERVER_VERSION },
     {
-      capabilities: { tools: {} },
+      capabilities: { tools: {}, prompts: {} },
       instructions:
-        "ChartBridge MCP exposes the user's own health records (Epic SMART on FHIR R4 and Google Health v4) " +
-        "from a local encrypted cache via read-only tools. It is not a medical device; do not present output as medical advice.",
+        "ChartBridge MCP exposes the user's own health records (Epic SMART on FHIR R4 / LiveWell and Google Health v4) " +
+        "from a local encrypted cache via read-only tools. Use these tools to summarize, clarify, explain, and help the user " +
+        "prepare questions for their clinician, always citing source attribution and dates. ChartBridge is not a medical device; " +
+        "never present output as a clinical diagnosis or substitute for a licensed healthcare professional.",
     },
   );
 
@@ -56,6 +67,106 @@ export function createMcpServer(ctx: ToolContext, log?: Logger): McpServer {
       },
     );
   }
+
+  server.registerPrompt(
+    "summarize_chart",
+    {
+      title: "Summarize my health chart",
+      description: "Plain-English summary of allergies, conditions, active medications, recent visit notes, and Google Health trends.",
+    },
+    () => ({
+      messages: [
+        {
+          role: "user" as const,
+          content: {
+            type: "text" as const,
+            text:
+              "Use the ChartBridge MCP tools (`get_patient_summary`, `list_conditions`, `list_medications`, `get_google_health_overview`, and `get_visit_notes`) " +
+              "to create a clear, plain-English summary of my health chart. Group by: (1) Allergies & key safety flags, (2) Active conditions, " +
+              "(3) Active medications with doses, (4) Recent Google Health activity/vitals trends, and (5) Recent visit notes. Cite dates and sources, " +
+              "and remind me to verify any medical decisions with my clinician.",
+          },
+        },
+      ],
+    }),
+  );
+
+  server.registerPrompt(
+    "explain_medications_and_conditions",
+    {
+      title: "Explain my medications & conditions",
+      description: "Plain-English explanation of active medications, doses, conditions, and smart questions to ask a doctor.",
+    },
+    () => ({
+      messages: [
+        {
+          role: "user" as const,
+          content: {
+            type: "text" as const,
+            text:
+              "Call `list_medications` (status: active), `list_conditions` (clinicalStatus: active), and `get_patient_summary`. " +
+              "Explain each medication and condition in everyday plain English—what it is generally used for, how they relate to each other if applicable, " +
+              "and 3–5 helpful questions I could ask my doctor or pharmacist. Do not tell me to stop or change any medication on my own.",
+          },
+        },
+      ],
+    }),
+  );
+
+  server.registerPrompt(
+    "review_google_health_trends",
+    {
+      title: "Review my Google Health trends",
+      description: "Plain-English breakdown of recent steps, heart rate, resting HR, sleep, SpO2, weight, calories, active minutes, floors, and workouts.",
+      argsSchema: {
+        days: z.string().optional().describe("Lookback window in days (e.g. 7, 30, 90)."),
+      },
+    },
+    (args) => {
+      const days = args.days && /^\d+$/.test(args.days) ? Number(args.days) : 30;
+      return {
+        messages: [
+          {
+            role: "user" as const,
+            content: {
+              type: "text" as const,
+              text:
+                `Call \`get_google_health_overview\` with \`days: ${Math.min(Math.max(days, 1), 365)}\`. ` +
+                "Summarize my recent trends across every available metric (steps, heart rate, resting heart rate, sleep, oxygen saturation, weight, " +
+                "active minutes, calories, floors, workouts). Highlight steady patterns, notable highs/lows, and practical observations in plain English.",
+            },
+          },
+        ],
+      };
+    },
+  );
+
+  server.registerPrompt(
+    "prepare_doctor_visit",
+    {
+      title: "Prepare for my next doctor visit",
+      description: "Structured pre-visit brief combining Epic/LiveWell records and Google Health trends with suggested clinician questions.",
+      argsSchema: {
+        focus: z.string().optional().describe("Optional focus topic for the appointment (e.g. blood pressure, sleep, annual physical)."),
+      },
+    },
+    (args) => ({
+      messages: [
+        {
+          role: "user" as const,
+          content: {
+            type: "text" as const,
+            text:
+              "Call `get_patient_summary`, `list_conditions`, `list_medications`, `get_google_health_overview`, and `get_visit_notes`. " +
+              `Prepare a concise, one-page pre-visit brief for my upcoming doctor's appointment${args.focus ? ` focused on: ${args.focus}` : ""}. ` +
+              "Include: current active conditions & medications, recent wearable/vital trends, items from recent visit notes that may need follow-up, " +
+              "and 5 concrete questions to ask my doctor.",
+          },
+        },
+      ],
+    }),
+  );
+
   return server;
 }
 
@@ -73,6 +184,8 @@ export interface HttpOptions {
   /** Extra Host header values permitted when explicitly overriding loopback. */
   extraAllowedHosts?: string[];
   maxBodyBytes?: number;
+  /** Optional callback triggered by POST /api/sync from the local dashboard. */
+  onSync?: () => Promise<Array<{ source: string; ok: boolean; error?: string; counts?: Record<string, number>; warnings: string[] }>>;
 }
 
 async function readJsonBody(req: IncomingMessage, limit: number): Promise<unknown> {
@@ -88,8 +201,8 @@ async function readJsonBody(req: IncomingMessage, limit: number): Promise<unknow
 }
 
 /**
- * Stateless Streamable HTTP transport on loopback. A fresh server/transport pair handles
- * each request (recommended pattern for stateless mode).
+ * Stateless Streamable HTTP transport + local-only web dashboard on loopback.
+ * A fresh MCP server/transport pair handles each `/mcp` request (recommended for stateless mode).
  */
 export async function startHttp(ctx: ToolContext, log: Logger, opts: HttpOptions): Promise<HttpServer> {
   assertBindHostAllowed(opts.host, Boolean(opts.allowNonLoopback), log);
@@ -106,6 +219,84 @@ export async function startHttp(ctx: ToolContext, log: Logger, opts: HttpOptions
       return;
     }
     const url = new URL(req.url ?? "/", "http://127.0.0.1");
+
+    // Local-only web browser dashboard & read-only JSON APIs (loopback guarded).
+    if (url.pathname === "/" || url.pathname === "/index.html") {
+      if (req.method !== "GET") {
+        res.writeHead(405, { Allow: "GET", "Content-Type": "application/json" }).end(JSON.stringify({ error: "Method not allowed" }));
+        return;
+      }
+      const mcpUrl = `http://${opts.host}:${port}/mcp`;
+      res
+        .writeHead(200, {
+          "Content-Type": "text/html; charset=utf-8",
+          "Content-Security-Policy":
+            "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:;",
+        })
+        .end(renderDashboardHtml(mcpUrl));
+      return;
+    }
+
+    if (url.pathname === "/api/overview") {
+      if (req.method !== "GET") {
+        res.writeHead(405, { Allow: "GET", "Content-Type": "application/json" }).end(JSON.stringify({ error: "Method not allowed" }));
+        return;
+      }
+      const rawDays = Number(url.searchParams.get("days") ?? "30");
+      const days = Number.isInteger(rawDays) && rawDays >= 1 && rawDays <= 365 ? rawDays : 30;
+      const result = runTool("get_google_health_overview", ctx, { days });
+      res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(result));
+      return;
+    }
+
+    if (url.pathname === "/api/records") {
+      if (req.method !== "GET") {
+        res.writeHead(405, { Allow: "GET", "Content-Type": "application/json" }).end(JSON.stringify({ error: "Method not allowed" }));
+        return;
+      }
+      const payload = {
+        generatedAt: (ctx.now?.() ?? new Date()).toISOString(),
+        records: ctx.reader.getAll(),
+        syncStates: ctx.reader.syncStates(),
+      };
+      res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(payload));
+      return;
+    }
+
+    if (url.pathname === "/api/search") {
+      if (req.method !== "GET") {
+        res.writeHead(405, { Allow: "GET", "Content-Type": "application/json" }).end(JSON.stringify({ error: "Method not allowed" }));
+        return;
+      }
+      const q = (url.searchParams.get("q") ?? "").trim();
+      if (q.length < 2) {
+        res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ count: 0, items: [] }));
+        return;
+      }
+      const result = runTool("search_health_records", ctx, { query: q.slice(0, 200), limit: 30 });
+      res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(result));
+      return;
+    }
+
+    if (url.pathname === "/api/sync") {
+      if (req.method !== "POST") {
+        res.writeHead(405, { Allow: "POST", "Content-Type": "application/json" }).end(JSON.stringify({ error: "Method not allowed" }));
+        return;
+      }
+      if (!opts.onSync) {
+        res.writeHead(501, { "Content-Type": "application/json" }).end(JSON.stringify({ error: "Sync is not wired in this mode" }));
+        return;
+      }
+      try {
+        const summaries = await opts.onSync();
+        res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ summaries }));
+      } catch (err) {
+        log.warn("dashboard sync failed", { error: safeErrorMessage(err) });
+        res.writeHead(500, { "Content-Type": "application/json" }).end(JSON.stringify({ error: "Sync failed" }));
+      }
+      return;
+    }
+
     if (url.pathname !== "/mcp") {
       res.writeHead(404, { "Content-Type": "application/json" }).end(JSON.stringify({ error: "Not found" }));
       return;
@@ -158,6 +349,9 @@ export async function startHttp(ctx: ToolContext, log: Logger, opts: HttpOptions
     httpServer.listen(opts.port, opts.host, () => resolve());
   });
   const port = (httpServer.address() as { port: number }).port;
-  log.info("ChartBridge MCP listening on loopback HTTP", { url: `http://${opts.host}:${port}/mcp` });
+  log.info("ChartBridge MCP & local dashboard listening on loopback HTTP", {
+    dashboardUrl: `http://${opts.host}:${port}/`,
+    mcpUrl: `http://${opts.host}:${port}/mcp`,
+  });
   return httpServer;
 }

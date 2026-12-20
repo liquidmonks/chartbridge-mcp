@@ -95,7 +95,7 @@ describe("loopback HTTP transport", () => {
     const res = await rpc({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} });
     expect(res.status).toBe(200);
     const json = (await res.json()) as { result: { tools: Array<{ name: string }> } };
-    expect(json.result.tools).toHaveLength(7);
+    expect(json.result.tools).toHaveLength(8);
   });
 
   it("serves a tool call", async () => {
@@ -109,9 +109,28 @@ describe("loopback HTTP transport", () => {
     expect(json.result.structuredContent.count).toBe(2);
   });
 
+  it("serves the local-only web dashboard and read-only JSON APIs with strict CSP", async () => {
+    const htmlRes = await fetch(`${base}/`);
+    expect(htmlRes.status).toBe(200);
+    expect(htmlRes.headers.get("content-type")).toContain("text/html");
+    expect(htmlRes.headers.get("content-security-policy")).toContain("default-src 'none'");
+    expect(await htmlRes.text()).toContain("ChartBridge");
+
+    const overviewRes = await fetch(`${base}/api/overview?days=30`);
+    expect(overviewRes.status).toBe(200);
+    const overview = (await overviewRes.json()) as { metrics: Array<{ type: string }> };
+    expect(overview.metrics.some((m) => m.type === "steps")).toBe(true);
+
+    const recordsRes = await fetch(`${base}/api/records`);
+    expect(recordsRes.status).toBe(200);
+    const records = (await recordsRes.json()) as { records: { medications: unknown[] } };
+    expect(records.records.medications).toHaveLength(2);
+  });
+
   it("rejects foreign Origin headers and non-POST methods", async () => {
     const res = await rpc({ jsonrpc: "2.0", id: 3, method: "tools/list" }, { Origin: "https://evil.example.test" });
     expect(res.status).toBe(403);
+    expect((await fetch(`${base}/api/overview`, { headers: { Origin: "https://evil.example.test" } })).status).toBe(403);
     expect((await fetch(`${base}/mcp`)).status).toBe(405);
     expect((await fetch(`${base}/other`, { method: "POST" })).status).toBe(404);
   });

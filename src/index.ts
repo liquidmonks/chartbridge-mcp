@@ -27,6 +27,7 @@ const USAGE = `ChartBridge MCP (by Liquid Monks) — local-first, read-only heal
 Usage:
   chartbridge-mcp [serve] [--stdio | --http] [--host 127.0.0.1] [--port 3333]
                           [--sync-on-start] [--allow-non-loopback]
+  chartbridge-mcp dashboard              Open local web dashboard + HTTP MCP endpoint on 127.0.0.1
   chartbridge-mcp auth <epic|google>     Connect a data source (OAuth 2.0 + PKCE)
   chartbridge-mcp sync                   Refresh the local encrypted cache
   chartbridge-mcp status                 Show connected sources and last sync
@@ -167,8 +168,10 @@ async function main(argv: string[]): Promise<void> {
       return;
     }
 
+    case "dashboard":
     case "serve": {
-      if (values.stdio && values.http) throw new Error("Choose either --stdio or --http, not both");
+      const useHttp = command === "dashboard" || values.http;
+      if (values.stdio && useHttp) throw new Error("Choose either --stdio or --http, not both");
       const { store, cache } = openContext(config);
       if (values["sync-on-start"]) {
         await syncAll(await buildAdapters(config, store), cache, log);
@@ -180,10 +183,17 @@ async function main(argv: string[]): Promise<void> {
       };
       process.on("SIGINT", shutdown);
       process.on("SIGTERM", shutdown);
-      if (values.http) {
+      if (useHttp) {
         const port = Number(values.port);
         if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error("Invalid --port");
-        await startHttp(ctx, log, { host: values.host!, port, allowNonLoopback: values["allow-non-loopback"] });
+        await startHttp(ctx, log, {
+          host: values.host!,
+          port,
+          allowNonLoopback: values["allow-non-loopback"],
+          onSync: async () => syncAll(await buildAdapters(config, store), cache, log),
+        });
+        say(`\nLocal Health Dashboard: http://${values.host}:${port}/`);
+        say(`MCP HTTP Endpoint:      http://${values.host}:${port}/mcp\n`);
       } else {
         await startStdio(ctx, log);
       }

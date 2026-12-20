@@ -31,10 +31,24 @@ export async function seededCache(opts: { encrypt?: boolean; ttlHours?: number; 
   cache.replaceSource(await epic.fetchAll());
 
   const gdata = fixture<Record<string, unknown>>("google-health/data-points.json");
+  const syntheticRollups: Record<string, unknown> = {
+    "active-minutes": {
+      rollupDataPoints: [{ date: { year: 2026, month: 12, day: 13 }, activeMinutes: { activeMinutesSum: 42 } }],
+    },
+    "total-calories": {
+      rollupDataPoints: [{ date: { year: 2026, month: 12, day: 13 }, totalCalories: { kcalSum: 2180 } }],
+    },
+    floors: {
+      rollupDataPoints: [{ date: { year: 2026, month: 12, day: 13 }, floors: { countSum: 9 } }],
+    },
+  };
   const gfetch = mockFetch([
     (url) => {
-      const m = /\/dataTypes\/([a-z-]+)\/dataPoints$/.exec(url.pathname);
-      return m && gdata[m[1]!] ? { json: gdata[m[1]!] } : undefined;
+      const listMatch = /\/dataTypes\/([a-z-]+)\/dataPoints$/.exec(url.pathname);
+      if (listMatch) return { json: gdata[listMatch[1]!] ?? { dataPoints: [] } };
+      const rollupMatch = /\/dataTypes\/([a-z-]+)\/dataPoints:dailyRollUp$/.exec(url.pathname);
+      if (rollupMatch) return { json: syntheticRollups[rollupMatch[1]!] ?? { rollupDataPoints: [] } };
+      return undefined;
     },
   ]).fetch;
   const google = new GoogleHealthAdapter({
