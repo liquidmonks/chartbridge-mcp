@@ -103,7 +103,7 @@ describe("GoogleHealthAdapter", () => {
           ? { json: { rollupDataPoints: [{ date: { year: 2026, month: 12, day: 13 }, activeMinutes: { activeMinutesSum: 38 } }] } }
           : url.pathname.endsWith("/dataTypes/floors/dataPoints:dailyRollUp")
             ? { json: { rollupDataPoints: [{ date: { year: 2026, month: 12, day: 13 }, floors: { countSum: 11 } }] } }
-            : /\/dataPoints:dailyRollUp$/.test(url.pathname)
+            : /\/dataPoints:(?:dailyRollUp|rollUp)$/.test(url.pathname)
               ? { json: { rollupDataPoints: [] } }
               : undefined,
   ];
@@ -130,6 +130,43 @@ describe("GoogleHealthAdapter", () => {
     expect(byType["active-minutes"]?.[0]).toMatchObject({ value: 38, unit: "min" });
     expect(byType.floors?.[0]).toMatchObject({ value: 11, unit: "floors" });
     expect(records.vitals.every((v) => v.attribution.source === "google-health")).toBe(true);
+  });
+
+  it("maps 5-minute physical heart-rate rollUp windows alongside raw readings", async () => {
+    const { fetch } = mockFetch([
+      (url) =>
+        url.pathname.endsWith("/dataTypes/heart-rate/dataPoints:rollUp")
+          ? {
+              json: {
+                rollupDataPoints: [
+                  {
+                    startTime: "2026-12-19T10:00:00Z",
+                    endTime: "2026-12-19T10:05:00Z",
+                    heartRate: { beatsPerMinuteAvg: 76.4, beatsPerMinuteMin: 71, beatsPerMinuteMax: 84 },
+                  },
+                ],
+              },
+            }
+          : undefined,
+      ...fullRoutes,
+    ]);
+    const adapter = new GoogleHealthAdapter({
+      client: new GoogleHealthClient({ getAccessToken: token, fetchImpl: fetch }),
+      grantedScopes: [...GOOGLE_HEALTH_READ_SCOPES],
+      dataTypes: ["heart-rate"],
+      rollupDataTypes: [],
+      now: () => TEST_NOW,
+    });
+    const { records } = await adapter.fetchAll();
+    const rollupVital = records.vitals.find((v) => v.id === "google:heart-rate-rollup:2026-12-19T10:00:00Z");
+    expect(rollupVital).toMatchObject({
+      type: "heart-rate",
+      value: 76.4,
+      unit: "beats/min",
+      effectiveDate: "2026-12-19T10:00:00Z",
+      effectiveEnd: "2026-12-19T10:05:00Z",
+      details: { rollupWindow: "5m", avgBpm: 76.4, minBpm: 71, maxBpm: 84 },
+    });
   });
 
   it("skips data types whose scope was not granted", async () => {

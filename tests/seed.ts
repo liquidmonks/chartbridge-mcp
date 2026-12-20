@@ -48,6 +48,7 @@ export async function seededCache(opts: { encrypt?: boolean; ttlHours?: number; 
       if (listMatch) return { json: gdata[listMatch[1]!] ?? { dataPoints: [] } };
       const rollupMatch = /\/dataTypes\/([a-z-]+)\/dataPoints:dailyRollUp$/.exec(url.pathname);
       if (rollupMatch) return { json: syntheticRollups[rollupMatch[1]!] ?? { rollupDataPoints: [] } };
+      if (/\/dataTypes\/[a-z-]+\/dataPoints:rollUp$/.test(url.pathname)) return { json: { rollupDataPoints: [] } };
       return undefined;
     },
   ]).fetch;
