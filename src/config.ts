@@ -33,7 +33,7 @@ const EnvSchema = z.object({
   CHARTBRIDGE_LOG_LEVEL: z.enum(["debug", "info", "warn", "error"]).default("info"),
   CHARTBRIDGE_HTTP_AUTH_TOKEN: optionalString,
   CHARTBRIDGE_PUBLIC_HOST: optionalString,
-  CHARTBRIDGE_AUTO_SYNC_SECONDS: z.coerce.number().int().min(0).max(86400).default(60),
+  CHARTBRIDGE_AUTO_SYNC_SECONDS: z.coerce.number().int().min(0).max(86400).default(0),
 
   EPIC_FHIR_BASE_URL: optionalUrl,
   EPIC_CLIENT_ID: optionalString,

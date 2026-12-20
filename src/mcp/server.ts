@@ -358,6 +358,19 @@ export async function startHttp(ctx: ToolContext, log: Logger, opts: HttpOptions
       }
       const rawTz = Number(url.searchParams.get("tzOffsetMinutes") ?? "0");
       const tzOffset = Number.isFinite(rawTz) ? rawTz : 0;
+      const wantFresh = url.searchParams.get("fresh") === "1";
+      const force = url.searchParams.get("force") === "1";
+      if ((wantFresh || force) && opts.onLiveSync) {
+        const googleSync = ctx.reader.syncStates().find((s) => s.source === "google-health");
+        const ageMs = googleSync ? Date.now() - Date.parse(googleSync.lastSyncAt) : Infinity;
+        if (force || ageMs > 45_000) {
+          try {
+            await opts.onLiveSync();
+          } catch (err) {
+            log.warn("on-demand live sync failed", { error: safeErrorMessage(err) });
+          }
+        }
+      }
       const result = buildLiveVitalsSnapshot(ctx, tzOffset, opts.autoSyncSeconds ?? 0);
       res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(result));
       return;
@@ -454,6 +467,25 @@ export async function startHttp(ctx: ToolContext, log: Logger, opts: HttpOptions
         JSON.stringify({ jsonrpc: "2.0", error: { code: -32700, message: "Parse error" }, id: null }),
       );
       return;
+    }
+
+    // On-demand freshness: when an AI agent calls get_live_vitals and cache is >60s old, refresh once.
+    if (
+      opts.onLiveSync &&
+      typeof body === "object" &&
+      body !== null &&
+      (body as { method?: unknown }).method === "tools/call" &&
+      ((body as { params?: { name?: unknown } }).params?.name === "get_live_vitals")
+    ) {
+      const googleSync = ctx.reader.syncStates().find((s) => s.source === "google-health");
+      const ageMs = googleSync ? Date.now() - Date.parse(googleSync.lastSyncAt) : Infinity;
+      if (ageMs > 60_000) {
+        try {
+          await opts.onLiveSync();
+        } catch (err) {
+          log.warn("mcp on-demand live sync failed", { error: safeErrorMessage(err) });
+        }
+      }
     }
 
     const server = createMcpServer(ctx, log);
