@@ -7,9 +7,9 @@
  * fixtures only; validate against a real account before relying on new data types.
  */
 import { createHash } from "node:crypto";
-import type { Vital, VitalType } from "../types.js";
+import type { Vital, VitalComponent, VitalType } from "../types.js";
 import { dataTypeField, type DataPoint } from "./client.js";
-import type { VitalListDataType } from "./scopes.js";
+import type { RollupOnlyDataType, VitalListDataType } from "./scopes.js";
 
 type Obj = Record<string, unknown>;
 
@@ -25,6 +25,7 @@ function num(o: Obj, ...keys: string[]): number | undefined {
 }
 
 function civilDate(v: unknown): string | undefined {
+  if (typeof v === "string" && /^\d{4}-\d{2}-\d{2}/.test(v)) return v.slice(0, 10);
   if (!isObj(v)) return undefined;
   const y = num(v, "year");
   const m = num(v, "month");
@@ -36,20 +37,36 @@ function civilDate(v: unknown): string | undefined {
 function sampleTime(o: Obj): string | undefined {
   const st = o.sampleTime;
   if (isObj(st) && typeof st.physicalTime === "string") return st.physicalTime;
+  if (typeof o.time === "string") return o.time;
   return undefined;
 }
 
 function interval(o: Obj): { start?: string; end?: string } {
   const iv = o.interval;
-  if (!isObj(iv)) return {};
+  if (isObj(iv)) {
+    return {
+      start: typeof iv.startTime === "string" ? iv.startTime : undefined,
+      end: typeof iv.endTime === "string" ? iv.endTime : undefined,
+    };
+  }
   return {
-    start: typeof iv.startTime === "string" ? iv.startTime : undefined,
-    end: typeof iv.endTime === "string" ? iv.endTime : undefined,
+    start: typeof o.startTime === "string" ? o.startTime : undefined,
+    end: typeof o.endTime === "string" ? o.endTime : undefined,
   };
 }
 
-function stableId(dataType: string, dp: DataPoint, when: string): string {
-  if (dp.name) return `google:${dp.name}`;
+function durationMinutes(v: unknown): number | undefined {
+  if (typeof v === "number" && Number.isFinite(v)) return Math.round(v * 10) / 10;
+  if (typeof v === "string") {
+    const secMatch = /^(\d+(?:\.\d+)?)s$/.exec(v.trim());
+    if (secMatch) return Math.round((Number(secMatch[1]) / 60) * 10) / 10;
+    if (Number.isFinite(Number(v))) return Math.round(Number(v) * 10) / 10;
+  }
+  return undefined;
+}
+
+function stableId(dataType: string, dp: Obj, when: string): string {
+  if (typeof dp.name === "string" && dp.name) return `google:${dp.name}`;
   const h = createHash("sha256").update(`${dataType}|${when}|${JSON.stringify(dp)}`).digest("hex").slice(0, 16);
   return `google:${dataType}:${h}`;
 }
@@ -61,6 +78,20 @@ const META: Record<VitalListDataType, { type: VitalType; label: string }> = {
   weight: { type: "weight", label: "Body weight" },
   sleep: { type: "sleep", label: "Sleep duration" },
   steps: { type: "steps", label: "Steps" },
+  distance: { type: "distance", label: "Distance" },
+  exercise: { type: "exercise", label: "Exercise session" },
+  "heart-rate-variability": { type: "hrv", label: "Heart rate variability" },
+  "respiratory-rate": { type: "respiratory-rate", label: "Respiratory rate" },
+  "body-fat": { type: "body-fat", label: "Body fat" },
+};
+
+const ROLLUP_META: Record<RollupOnlyDataType, { type: VitalType; label: string; unit: string }> = {
+  floors: { type: "floors", label: "Floors climbed", unit: "floors" },
+  "total-calories": { type: "calories", label: "Total calories", unit: "kcal" },
+  "active-minutes": { type: "active-minutes", label: "Active minutes", unit: "min" },
+  "calories-in-heart-rate-zone": { type: "heart-rate-zone", label: "Calories in HR zones", unit: "kcal" },
+  "time-in-heart-rate-zone": { type: "heart-rate-zone", label: "Time in HR zones", unit: "min" },
+  "daily-heart-rate-zones": { type: "heart-rate-zone", label: "Daily HR zones", unit: "min" },
 };
 
 export function mapDataPoint(dataType: VitalListDataType, dp: DataPoint, fetchedAt: string): Vital | undefined {
@@ -68,6 +99,7 @@ export function mapDataPoint(dataType: VitalListDataType, dp: DataPoint, fetched
   if (!isObj(payload)) return undefined;
   const meta = META[dataType];
 
+  let label = meta.label;
   let value: number | undefined;
   let unit: string | undefined;
   let effectiveDate: string | undefined;
@@ -96,6 +128,21 @@ export function mapDataPoint(dataType: VitalListDataType, dp: DataPoint, fetched
       effectiveDate = sampleTime(payload);
       break;
     }
+    case "body-fat":
+      value = num(payload, "percentage", "percent");
+      unit = "%";
+      effectiveDate = sampleTime(payload);
+      break;
+    case "heart-rate-variability":
+      value = num(payload, "rootMeanSquareOfSuccessiveDifferencesMilliseconds", "rmssdMs", "milliseconds", "ms");
+      unit = "ms";
+      effectiveDate = sampleTime(payload) ?? interval(payload).start;
+      break;
+    case "respiratory-rate":
+      value = num(payload, "breathsPerMinute", "rate");
+      unit = "breaths/min";
+      effectiveDate = sampleTime(payload) ?? interval(payload).start ?? civilDate(payload.date);
+      break;
     case "sleep": {
       const iv = interval(payload);
       effectiveDate = iv.start;
@@ -114,13 +161,39 @@ export function mapDataPoint(dataType: VitalListDataType, dp: DataPoint, fetched
       effectiveEnd = iv.end;
       break;
     }
+    case "distance": {
+      const iv = interval(payload);
+      const millimeters = num(payload, "millimeters");
+      const meters = num(payload, "meters") ?? (millimeters !== undefined ? millimeters / 1000 : undefined);
+      value = meters === undefined ? undefined : Math.round(meters * 10) / 10;
+      unit = "m";
+      effectiveDate = iv.start;
+      effectiveEnd = iv.end;
+      break;
+    }
+    case "exercise": {
+      const iv = interval(payload);
+      effectiveDate = iv.start;
+      effectiveEnd = iv.end;
+      const exerciseType = typeof payload.exerciseType === "string" ? payload.exerciseType : undefined;
+      if (exerciseType) label = `Exercise (${exerciseType.toLowerCase().replace(/_/g, " ")})`;
+      const activeDur = durationMinutes(payload.activeDuration);
+      if (activeDur !== undefined) {
+        value = activeDur;
+        unit = "min";
+      } else if (iv.start && iv.end) {
+        value = Math.round((Date.parse(iv.end) - Date.parse(iv.start)) / 60_000);
+        unit = "min";
+      }
+      break;
+    }
   }
 
   if (value === undefined || !effectiveDate) return undefined;
   return {
     id: stableId(dataType, dp, effectiveDate),
     type: meta.type,
-    label: meta.label,
+    label,
     value,
     unit,
     effectiveDate,
@@ -129,6 +202,106 @@ export function mapDataPoint(dataType: VitalListDataType, dp: DataPoint, fetched
     attribution: {
       source: "google-health",
       sourceRef: dp.name ?? `users/me/dataTypes/${dataType}`,
+      fetchedAt,
+    },
+  };
+}
+
+/**
+ * Maps a single `:dailyRollUp` response item into a normalized Vital record.
+ * Handles both nested camelCase union payloads (e.g. `totalCalories`) and flat rollup objects.
+ */
+export function mapRollupDataPoint(
+  dataType: RollupOnlyDataType,
+  rp: Record<string, unknown>,
+  fetchedAt: string,
+): Vital | undefined {
+  const meta = ROLLUP_META[dataType];
+  const nested = rp[dataTypeField(dataType)];
+  const payload: Obj = isObj(nested) ? nested : rp;
+
+  const effectiveDate =
+    civilDate(rp.date) ??
+    civilDate(payload.date) ??
+    (typeof rp.startTime === "string" ? rp.startTime : undefined) ??
+    (typeof payload.startTime === "string" ? payload.startTime : undefined);
+  const effectiveEnd =
+    typeof rp.endTime === "string"
+      ? rp.endTime
+      : typeof payload.endTime === "string"
+        ? payload.endTime
+        : undefined;
+
+  if (!effectiveDate) return undefined;
+
+  let value: number | undefined;
+  let components: VitalComponent[] | undefined;
+
+  switch (dataType) {
+    case "floors":
+      value = num(payload, "countSum", "floorsSum", "count", "sum", "value");
+      break;
+    case "total-calories":
+      value = num(payload, "kcalSum", "caloriesSum", "kilocalories", "kcal", "calories", "sum", "value");
+      break;
+    case "active-minutes":
+      value =
+        num(payload, "activeMinutesSum", "minutesSum", "minutes", "count", "sum", "value") ??
+        durationMinutes(payload.activeDurationSum ?? payload.durationSum ?? payload.duration);
+      break;
+    case "calories-in-heart-rate-zone":
+    case "time-in-heart-rate-zone":
+    case "daily-heart-rate-zones": {
+      const zonesRaw = Array.isArray(payload.zones)
+        ? payload.zones
+        : Array.isArray(payload.heartRateZones)
+          ? payload.heartRateZones
+          : undefined;
+      if (zonesRaw && zonesRaw.length > 0) {
+        const mapped: VitalComponent[] = [];
+        for (const zItem of zonesRaw) {
+          if (!isObj(zItem)) continue;
+          const zLabel =
+            typeof zItem.zone === "string"
+              ? zItem.zone
+              : typeof zItem.name === "string"
+                ? zItem.name
+                : "zone";
+          const zVal =
+            dataType === "calories-in-heart-rate-zone"
+              ? num(zItem, "kcalSum", "kcal", "calories", "value")
+              : num(zItem, "minutesSum", "minutes", "value") ?? durationMinutes(zItem.duration ?? zItem.timeInZone);
+          if (zVal !== undefined) mapped.push({ label: zLabel, value: zVal, unit: meta.unit });
+        }
+        if (mapped.length > 0) {
+          components = mapped;
+          value = Math.round(mapped.reduce((acc, c) => acc + c.value, 0) * 10) / 10;
+        }
+      }
+      if (value === undefined) {
+        value =
+          dataType === "calories-in-heart-rate-zone"
+            ? num(payload, "kcalSum", "kcal", "calories", "sum", "value")
+            : num(payload, "minutesSum", "minutes", "sum", "value") ?? durationMinutes(payload.durationSum ?? payload.duration);
+      }
+      break;
+    }
+  }
+
+  if (value === undefined) return undefined;
+  return {
+    id: stableId(`rollup-${dataType}`, rp, effectiveDate),
+    type: meta.type,
+    label: meta.label,
+    value,
+    unit: meta.unit,
+    components,
+    effectiveDate,
+    effectiveEnd,
+    codes: [],
+    attribution: {
+      source: "google-health",
+      sourceRef: `users/me/dataTypes/${dataType}:dailyRollUp`,
       fetchedAt,
     },
   };

@@ -4,16 +4,36 @@
 import type { HealthDataAdapter, SyncResult } from "../types.js";
 import { emptyRecords } from "../types.js";
 import { GoogleHealthError, type GoogleHealthClient } from "./client.js";
-import { mapDataPoint } from "./mapper.js";
-import { GOOGLE_HEALTH_READ_SCOPES, VITAL_LIST_DATA_TYPES, type VitalListDataType } from "./scopes.js";
+import { mapDataPoint, mapRollupDataPoint } from "./mapper.js";
+import {
+  ALL_LIST_DATA_TYPES,
+  GOOGLE_HEALTH_READ_SCOPES,
+  ROLLUP_ONLY_DATA_TYPES,
+  type RollupOnlyDataType,
+  type VitalListDataType,
+} from "./scopes.js";
 
-const SCOPE_FOR_TYPE: Record<VitalListDataType, string> = {
+const SCOPE_FOR_LIST_TYPE: Record<VitalListDataType, string> = {
   "heart-rate": GOOGLE_HEALTH_READ_SCOPES[0],
   "daily-resting-heart-rate": GOOGLE_HEALTH_READ_SCOPES[0],
   "oxygen-saturation": GOOGLE_HEALTH_READ_SCOPES[0],
   weight: GOOGLE_HEALTH_READ_SCOPES[0],
+  "body-fat": GOOGLE_HEALTH_READ_SCOPES[0],
+  "heart-rate-variability": GOOGLE_HEALTH_READ_SCOPES[0],
+  "respiratory-rate": GOOGLE_HEALTH_READ_SCOPES[0],
   steps: GOOGLE_HEALTH_READ_SCOPES[1],
+  distance: GOOGLE_HEALTH_READ_SCOPES[1],
+  exercise: GOOGLE_HEALTH_READ_SCOPES[1],
   sleep: GOOGLE_HEALTH_READ_SCOPES[2],
+};
+
+const SCOPE_FOR_ROLLUP_TYPE: Record<RollupOnlyDataType, string> = {
+  floors: GOOGLE_HEALTH_READ_SCOPES[1],
+  "total-calories": GOOGLE_HEALTH_READ_SCOPES[1],
+  "active-minutes": GOOGLE_HEALTH_READ_SCOPES[1],
+  "calories-in-heart-rate-zone": GOOGLE_HEALTH_READ_SCOPES[1],
+  "time-in-heart-rate-zone": GOOGLE_HEALTH_READ_SCOPES[1],
+  "daily-heart-rate-zones": GOOGLE_HEALTH_READ_SCOPES[1],
 };
 
 export interface GoogleHealthAdapterOptions {
@@ -21,6 +41,7 @@ export interface GoogleHealthAdapterOptions {
   grantedScopes: string[];
   lookbackDays?: number;
   dataTypes?: readonly VitalListDataType[];
+  rollupDataTypes?: readonly RollupOnlyDataType[];
   now?: () => Date;
 }
 
@@ -37,8 +58,8 @@ export class GoogleHealthAdapter implements HealthDataAdapter {
     const records = emptyRecords();
     const warnings: string[] = [];
 
-    for (const dataType of this.opts.dataTypes ?? VITAL_LIST_DATA_TYPES) {
-      if (!granted.has(SCOPE_FOR_TYPE[dataType])) {
+    for (const dataType of this.opts.dataTypes ?? ALL_LIST_DATA_TYPES) {
+      if (!granted.has(SCOPE_FOR_LIST_TYPE[dataType])) {
         warnings.push(`Skipped ${dataType}: scope not granted`);
         continue;
       }
@@ -61,6 +82,31 @@ export class GoogleHealthAdapter implements HealthDataAdapter {
         throw err;
       }
     }
+
+    for (const rollupType of this.opts.rollupDataTypes ?? ROLLUP_ONLY_DATA_TYPES) {
+      if (!granted.has(SCOPE_FOR_ROLLUP_TYPE[rollupType])) {
+        warnings.push(`Skipped ${rollupType}: scope not granted`);
+        continue;
+      }
+      try {
+        const points = await this.opts.client.dailyRollUp(rollupType, { start, end: now });
+        for (const rp of points) {
+          const v = mapRollupDataPoint(rollupType, rp, fetchedAt);
+          if (v) records.vitals.push(v);
+        }
+      } catch (err) {
+        if (err instanceof GoogleHealthError && (err.status === 403 || err.status === 404)) {
+          warnings.push(`Skipped ${rollupType}: API returned HTTP ${err.status}`);
+          continue;
+        }
+        if (err instanceof GoogleHealthError && err.status === 400 && /INVALID_ARGUMENT/.test(err.message)) {
+          warnings.push(`Skipped ${rollupType}: ${err.message}`);
+          continue;
+        }
+        throw err;
+      }
+    }
+
     return { source: this.source, records, grantedScopes: [...granted], warnings };
   }
 }

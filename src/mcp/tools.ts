@@ -34,11 +34,29 @@ const VITAL_TYPES = [
   "weight",
   "height",
   "bmi",
+  "body-fat",
   "body-temperature",
   "respiratory-rate",
+  "hrv",
   "sleep",
   "steps",
+  "distance",
+  "active-minutes",
+  "calories",
+  "floors",
+  "heart-rate-zone",
+  "exercise",
 ] as const satisfies readonly VitalType[];
+
+const ADDITIVE_DAILY_TYPES = new Set<VitalType>([
+  "steps",
+  "distance",
+  "active-minutes",
+  "calories",
+  "floors",
+  "sleep",
+  "exercise",
+]);
 
 const isoDate = z
   .string()
@@ -105,6 +123,9 @@ export const inputSchemas = {
     query: z.string().trim().min(2).max(200).describe("Free-text search query."),
     category: z.enum(SEARCH_CATEGORIES as [SearchCategory, ...SearchCategory[]]).optional(),
     limit: z.number().int().min(1).max(100).optional().describe("Maximum results (default 20)."),
+  },
+  get_google_health_overview: {
+    days: z.number().int().min(1).max(365).optional().describe("Lookback window in days (default 30)."),
   },
 } as const;
 
@@ -239,6 +260,106 @@ export const handlers = {
     const hits = searchRecords(ctx.reader.getAll(), args.query, { category: args.category, limit: args.limit ?? 20 });
     return envelope(ctx, hits, { query: args.query, category: args.category ?? "all" });
   },
+
+  get_google_health_overview(ctx: ToolContext, args: Args<"get_google_health_overview">) {
+    const days = args.days ?? 30;
+    const now = ctx.now?.() ?? new Date();
+    const cutoffMs = now.getTime() - days * 86_400_000;
+    const vitals = ctx.reader
+      .getAll()
+      .vitals.filter(
+        (v) =>
+          v.attribution.source === "google-health" &&
+          v.value !== undefined &&
+          Date.parse(v.effectiveDate) >= cutoffMs,
+      )
+      .sort((a, b) => Date.parse(b.effectiveDate) - Date.parse(a.effectiveDate));
+
+    type MetricBucket = {
+      type: VitalType;
+      label: string;
+      unit: string;
+      aggregation: "daily-sum" | "daily-average";
+      latestValue: number;
+      latestDate: string;
+      count: number;
+      min: number;
+      max: number;
+      average: number;
+      daily: Array<{ date: string; value: number; samples: number }>;
+    };
+
+    const grouped = new Map<VitalType, typeof vitals>();
+    for (const v of vitals) {
+      const list = grouped.get(v.type);
+      if (list) list.push(v);
+      else grouped.set(v.type, [v]);
+    }
+
+    const round = (n: number) => Math.round(n * 100) / 100;
+    const metrics: MetricBucket[] = [];
+
+    for (const [type, list] of grouped.entries()) {
+      const isAdditive = ADDITIVE_DAILY_TYPES.has(type);
+      const byDay = new Map<string, { sum: number; samples: number }>();
+      let min = Infinity;
+      let max = -Infinity;
+      let total = 0;
+
+      for (const item of list) {
+        const val = item.value!;
+        if (val < min) min = val;
+        if (val > max) max = val;
+        total += val;
+        const day = item.effectiveDate.slice(0, 10);
+        const entry = byDay.get(day);
+        if (entry) {
+          entry.sum += val;
+          entry.samples += 1;
+        } else {
+          byDay.set(day, { sum: val, samples: 1 });
+        }
+      }
+
+      const daily = [...byDay.entries()]
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([date, agg]) => ({
+          date,
+          value: round(isAdditive ? agg.sum : agg.sum / agg.samples),
+          samples: agg.samples,
+        }));
+
+      const latest = list[0]!;
+      const latestDay = daily[daily.length - 1];
+      metrics.push({
+        type,
+        label: latest.label,
+        unit: latest.unit ?? "",
+        aggregation: isAdditive ? "daily-sum" : "daily-average",
+        latestValue: isAdditive && latestDay ? latestDay.value : round(latest.value!),
+        latestDate: isAdditive && latestDay ? latestDay.date : latest.effectiveDate,
+        count: list.length,
+        min: round(min),
+        max: round(max),
+        average: round(isAdditive ? daily.reduce((s, d) => s + d.value, 0) / Math.max(daily.length, 1) : total / list.length),
+        daily,
+      });
+    }
+
+    metrics.sort((a, b) => a.type.localeCompare(b.type));
+
+    return {
+      generatedAt: now.toISOString(),
+      windowDays: days,
+      totalDataPoints: vitals.length,
+      metrics,
+      lastSync: ctx.reader
+        .syncStates()
+        .filter((s) => s.source === "google-health")
+        .map((s) => ({ source: s.source, lastSyncAt: s.lastSyncAt, warnings: s.warnings })),
+      notice: NOTICE,
+    };
+  },
 };
 
 export type ToolName = keyof typeof inputSchemas;
@@ -263,7 +384,8 @@ export const TOOL_METADATA: Record<ToolName, { title: string; description: strin
   },
   list_recent_vitals: {
     title: "Recent vitals",
-    description: "Merged Epic vital-sign observations and Google Health v4 vitals (HR, BP, SpO2, weight, sleep).",
+    description:
+      "Merged Epic vital-sign observations and Google Health v4 metrics (HR, resting HR, BP, SpO2, weight, sleep, steps, calories, active minutes, floors, workouts).",
   },
   get_visit_notes: {
     title: "Visit notes",
@@ -272,6 +394,11 @@ export const TOOL_METADATA: Record<ToolName, { title: string; description: strin
   search_health_records: {
     title: "Search health records",
     description: "Ranked local full-text matches across cached conditions, meds, allergies, immunizations, vitals, and notes.",
+  },
+  get_google_health_overview: {
+    title: "Google Health overview",
+    description:
+      "Pre-aggregated Google Health summary (latest values, daily totals/averages, min/max, and daily trend series across steps, heart rate, resting HR, sleep, SpO2, weight, calories, active minutes, floors, and workouts).",
   },
 };
 
