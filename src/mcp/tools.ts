@@ -127,6 +127,15 @@ export const inputSchemas = {
   get_google_health_overview: {
     days: z.number().int().min(1).max(365).optional().describe("Lookback window in days (default 30)."),
   },
+  get_live_vitals: {
+    tzOffsetMinutes: z
+      .number()
+      .int()
+      .min(-840)
+      .max(840)
+      .optional()
+      .describe("Timezone offset in minutes west of UTC (e.g. 360 for US Central Time, default 360)."),
+  },
 } as const;
 
 type Args<K extends keyof typeof inputSchemas> = z.infer<z.ZodObject<(typeof inputSchemas)[K]>>;
@@ -360,6 +369,13 @@ export const handlers = {
       notice: NOTICE,
     };
   },
+
+  get_live_vitals(ctx: ToolContext, args: Args<"get_live_vitals">) {
+    return {
+      ...buildLiveVitalsSnapshot(ctx, args.tzOffsetMinutes ?? 360, 0),
+      notice: NOTICE,
+    };
+  },
 };
 
 export type ToolName = keyof typeof inputSchemas;
@@ -399,6 +415,11 @@ export const TOOL_METADATA: Record<ToolName, { title: string; description: strin
     title: "Google Health overview",
     description:
       "Pre-aggregated Google Health summary (latest values, daily totals/averages, min/max, and daily trend series across steps, heart rate, resting HR, sleep, SpO2, weight, calories, active minutes, floors, and workouts).",
+  },
+  get_live_vitals: {
+    title: "Live today vitals",
+    description:
+      "Latest heart rate (bpm + timestamp), today's heart-rate range, today's total steps & hourly breakdown, active minutes, calories, floors, resting HR, SpO2, and last sleep — ideal for answering 'What is my heart rate right now?' or 'How many steps do I have today?'.",
   },
 };
 

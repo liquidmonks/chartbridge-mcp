@@ -95,7 +95,7 @@ describe("loopback HTTP transport", () => {
     const res = await rpc({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} });
     expect(res.status).toBe(200);
     const json = (await res.json()) as { result: { tools: Array<{ name: string }> } };
-    expect(json.result.tools).toHaveLength(8);
+    expect(json.result.tools).toHaveLength(9);
   });
 
   it("serves a tool call", async () => {
@@ -154,7 +154,7 @@ describe("loopback HTTP transport", () => {
       expect((await fetch(`${authedBase}/healthz`)).status).toBe(200);
 
       // Unauthenticated dashboard renders sign-in page, and API/MCP reject with 401
-      expect(await (await fetch(`${authedBase}/`)).text()).toContain("Unlock Dashboard");
+      expect(await (await fetch(`${authedBase}/`)).text()).toContain("Unlock Health Hub");
       expect((await fetch(`${authedBase}/api/overview`)).status).toBe(401);
       expect(
         (
