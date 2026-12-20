@@ -153,11 +153,16 @@ export class GoogleHealthClient {
   /**
    * List raw data points for a data type within [start, end). Refuses rollup-only types.
    */
-  async listDataPoints(dataType: string, range: { start: Date; end: Date }): Promise<DataPoint[]> {
+  async listDataPoints(
+    dataType: string,
+    range: { start: Date; end: Date },
+    opts?: { maxPages?: number; pageSize?: number },
+  ): Promise<DataPoint[]> {
     if (isRollupOnly(dataType)) {
       throw new GoogleHealthError(`"${dataType}" is rollup-only; use dailyRollUp instead of list`);
     }
     const filter = listFilter(dataType, range);
+    const maxPages = opts?.maxPages ?? this.maxPages;
 
     const out: DataPoint[] = [];
     let pageToken: string | undefined;
@@ -165,14 +170,42 @@ export class GoogleHealthClient {
     do {
       const url = new URL(this.parent(dataType), this.baseUrl);
       url.searchParams.set("filter", filter);
+      if (opts?.pageSize) url.searchParams.set("pageSize", String(opts.pageSize));
       if (pageToken) url.searchParams.set("pageToken", pageToken);
       const parsed = ListResponseSchema.safeParse(await this.request(url.toString(), { method: "GET" }));
       if (!parsed.success) throw new GoogleHealthError(`Unexpected list response for ${dataType}`);
       out.push(...parsed.data.dataPoints);
       pageToken = parsed.data.nextPageToken;
       pages++;
-    } while (pageToken && pages < this.maxPages);
+    } while (pageToken && pages < maxPages);
     return out;
+  }
+
+  /**
+   * Physical-time intraday aggregate query (`:rollUp`), returning reverse-chronological
+   * windows (e.g. 5-minute heart-rate buckets across up to 14 days in a single call).
+   */
+  async rollUp(
+    dataType: string,
+    range: { start: Date; end: Date },
+    windowSeconds: number,
+    pageSize = 5000,
+  ): Promise<Record<string, unknown>[]> {
+    const url = new URL(`${this.parent(dataType)}:rollUp`, this.baseUrl);
+    const body = {
+      range: { startTime: range.start.toISOString(), endTime: range.end.toISOString() },
+      windowSize: `${Math.max(1, Math.trunc(windowSeconds))}s`,
+      pageSize: Math.max(1, Math.min(10_000, Math.trunc(pageSize))),
+    };
+    const parsed = RollupResponseSchema.safeParse(
+      await this.request(url.toString(), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      }),
+    );
+    if (!parsed.success) throw new GoogleHealthError(`Unexpected rollUp response for ${dataType}`);
+    return parsed.data.rollupDataPoints;
   }
 
   /**

@@ -434,3 +434,42 @@ export function mapRollupDataPoint(
     },
   };
 }
+
+/**
+ * Maps a physical-time `:rollUp` window for `heart-rate` (e.g. 5-minute buckets across 7 days)
+ * into a normalized `heart-rate` vital preserving min/avg/max BPM in `details`.
+ */
+export function mapHeartRateRollupPoint(rp: Record<string, unknown>, fetchedAt: string): Vital | undefined {
+  const startTime = typeof rp.startTime === "string" ? rp.startTime : undefined;
+  const endTime = typeof rp.endTime === "string" ? rp.endTime : undefined;
+  const payload = isObj(rp.heartRate) ? rp.heartRate : undefined;
+  if (!startTime || !payload) return undefined;
+
+  const avg = num(payload, "beatsPerMinuteAvg", "avgBpm", "beatsPerMinute", "avg");
+  const min = num(payload, "beatsPerMinuteMin", "minBpm", "min");
+  const max = num(payload, "beatsPerMinuteMax", "maxBpm", "max");
+  const value = avg ?? max ?? min;
+  if (value === undefined) return undefined;
+
+  const details: Record<string, unknown> = { rollupWindow: "5m" };
+  if (avg !== undefined) details.avgBpm = Math.round(avg * 10) / 10;
+  if (min !== undefined) details.minBpm = Math.round(min * 10) / 10;
+  if (max !== undefined) details.maxBpm = Math.round(max * 10) / 10;
+
+  return {
+    id: `google:heart-rate-rollup:${startTime}`,
+    type: "heart-rate",
+    label: "Heart rate",
+    value: Math.round(value * 10) / 10,
+    unit: "beats/min",
+    details,
+    effectiveDate: startTime,
+    effectiveEnd: endTime,
+    codes: [],
+    attribution: {
+      source: "google-health",
+      sourceRef: "users/me/dataTypes/heart-rate:rollUp",
+      fetchedAt,
+    },
+  };
+}

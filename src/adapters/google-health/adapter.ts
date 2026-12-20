@@ -4,7 +4,7 @@
 import type { HealthDataAdapter, SyncResult } from "../types.js";
 import { emptyRecords } from "../types.js";
 import { GoogleHealthError, type GoogleHealthClient } from "./client.js";
-import { mapDataPoint, mapRollupDataPoint } from "./mapper.js";
+import { mapDataPoint, mapHeartRateRollupPoint, mapRollupDataPoint } from "./mapper.js";
 import {
   ALL_LIST_DATA_TYPES,
   GOOGLE_HEALTH_READ_SCOPES,
@@ -64,6 +64,31 @@ export class GoogleHealthAdapter implements HealthDataAdapter {
         continue;
       }
       try {
+        if (dataType === "heart-rate") {
+          // Heart rate is sampled every 1-5s on wearables, so raw listing quickly hits
+          // pagination caps. Pull 5-minute physical rollups (max 14d; we request up to 7d
+          // = 2,016 windows in one call) for complete intraday coverage, plus the latest raw
+          // page for exact current BPM.
+          const hrRollupStart = new Date(Math.max(start.getTime(), now.getTime() - 7 * 86_400_000));
+          try {
+            const windows = await this.opts.client.rollUp("heart-rate", { start: hrRollupStart, end: now }, 300, 5000);
+            for (const wp of windows) {
+              const v = mapHeartRateRollupPoint(wp, fetchedAt);
+              if (v) records.vitals.push(v);
+            }
+          } catch (err) {
+            if (!(err instanceof GoogleHealthError && (err.status === 400 || err.status === 403 || err.status === 404))) {
+              throw err;
+            }
+          }
+          const rawStart = new Date(Math.max(start.getTime(), now.getTime() - 2 * 3_600_000));
+          const points = await this.opts.client.listDataPoints("heart-rate", { start: rawStart, end: now }, { maxPages: 1, pageSize: 200 });
+          for (const dp of points) {
+            const v = mapDataPoint("heart-rate", dp, fetchedAt);
+            if (v) records.vitals.push(v);
+          }
+          continue;
+        }
         const points = await this.opts.client.listDataPoints(dataType, { start, end: now });
         for (const dp of points) {
           const v = mapDataPoint(dataType, dp, fetchedAt);
