@@ -79,3 +79,47 @@ export async function syncAll(adapters: HealthDataAdapter[], cache: HealthCache,
   }
   return out;
 }
+
+/**
+ * Fast incremental Google Health sync (last 2 days of live vitals & today's rollups)
+ * merged into the existing cache without replacing 30-day history.
+ */
+export async function syncGoogleLive(
+  config: AppConfig,
+  store: TokenStore,
+  cache: HealthCache,
+  log: Logger,
+  fetchImpl?: FetchLike,
+): Promise<SyncSummary | undefined> {
+  const googleTokens = config.google ? await store.get("google-health") : undefined;
+  if (!config.google || !googleTokens) return undefined;
+
+  const client = new GoogleHealthClient({
+    getAccessToken: accessTokenProvider(
+      "google-health",
+      store,
+      { clientId: config.google.clientId, clientSecret: config.google.clientSecret },
+      fetchImpl,
+    ),
+    fetchImpl,
+  });
+  const adapter = new GoogleHealthAdapter({
+    client,
+    grantedScopes: googleTokens.grantedScopes,
+    lookbackDays: 2,
+    dataTypes: ["heart-rate", "steps", "oxygen-saturation", "daily-resting-heart-rate"],
+    rollupDataTypes: ["active-minutes", "total-calories", "floors"],
+  });
+
+  try {
+    const result = await adapter.fetchAll();
+    cache.mergeSource(result);
+    const counts = { vitals: result.records.vitals.length };
+    log.debug("live google sync complete", { counts });
+    return { source: "google-health", ok: true, counts, warnings: result.warnings };
+  } catch (err) {
+    const error = safeErrorMessage(err);
+    log.warn("live google sync failed", { error });
+    return { source: "google-health", ok: false, warnings: [], error };
+  }
+}

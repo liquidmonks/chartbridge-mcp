@@ -161,6 +161,44 @@ export function renderDashboardHtml(mcpEndpointUrl: string): string {
   .empty { color: var(--muted); font-size: 13px; padding: 12px 0; }
   .hidden { display: none; }
   .toast { font-size: 12px; color: var(--accent-2); }
+  .live-header {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    gap: 10px; margin-bottom: 14px;
+  }
+  .live-badge {
+    display: inline-flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 600;
+    color: var(--accent-2); background: rgba(52, 211, 153, 0.1); border: 1px solid rgba(52, 211, 153, 0.35);
+    padding: 4px 10px; border-radius: 999px;
+  }
+  .pulse {
+    width: 8px; height: 8px; border-radius: 50%; background: #f87171;
+    animation: cb-pulse 1.6s infinite ease-in-out;
+  }
+  @keyframes cb-pulse {
+    0%, 100% { transform: scale(0.9); opacity: 0.7; }
+    50% { transform: scale(1.3); opacity: 1; }
+  }
+  .live-grid {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; margin-bottom: 16px;
+  }
+  .live-card {
+    background: linear-gradient(180deg, #16203a 0%, var(--panel) 100%);
+    border: 1px solid var(--border); border-radius: 16px; padding: 18px;
+  }
+  .live-card-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+  .live-big { font-size: 40px; font-weight: 800; letter-spacing: -0.03em; line-height: 1.05; }
+  .live-big span { font-size: 15px; font-weight: 600; color: var(--muted); margin-left: 5px; }
+  .live-sub { font-size: 12px; color: var(--muted); margin-top: 6px; }
+  .live-chart { width: 100%; height: 68px; margin-top: 12px; display: block; }
+  .mini-row {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 24px;
+  }
+  .mini-card {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px;
+  }
+  .mini-label { font-size: 11px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }
+  .mini-val { font-size: 20px; font-weight: 700; margin-top: 4px; }
+  .mini-val span { font-size: 12px; color: var(--muted); font-weight: 500; margin-left: 3px; }
 </style>
 </head>
 <body>
@@ -173,7 +211,8 @@ export function renderDashboardHtml(mcpEndpointUrl: string): string {
     <div class="controls">
       <span class="pill" id="pill-google"><span class="dot"></span>Google Health</span>
       <span class="pill" id="pill-epic"><span class="dot"></span>Epic / LiveWell</span>
-      <button class="primary" id="btn-sync">Sync Now</button>
+      <button id="btn-live-sync">Refresh Live</button>
+      <button class="primary" id="btn-sync">Full Sync</button>
       <span class="toast" id="sync-status"></span>
     </div>
   </header>
@@ -186,12 +225,47 @@ export function renderDashboardHtml(mcpEndpointUrl: string): string {
   </nav>
 
   <div class="banner">
-    <strong>Local-only &amp; read-only:</strong> Everything on this page is read straight from your encrypted local SQLite cache on this machine. Nothing is sent to Liquid Monks servers. ChartBridge is not a medical device—always verify clinical decisions with a licensed professional.
+    <strong>Private &amp; read-only:</strong> Everything on this page is read straight from your encrypted SQLite cache. ChartBridge is not a medical device—always verify clinical decisions with a licensed professional.
   </div>
 
   <section id="view-google">
+    <div class="live-header">
+      <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+        <h2 style="margin:0; font-size:18px;">Live Today (Pixel Watch / Google Health)</h2>
+        <span class="live-badge" id="live-badge"><span class="pulse"></span><span id="live-badge-text">Live · Auto-refreshing</span></span>
+      </div>
+      <span class="card-date" id="live-updated">Updating...</span>
+    </div>
+    <div class="live-grid">
+      <div class="live-card">
+        <div class="live-card-top">
+          <div>
+            <div class="card-title">Heart Rate</div>
+            <div class="live-big" id="live-hr">—<span>bpm</span></div>
+            <div class="live-sub" id="live-hr-sub">Waiting for today's readings...</div>
+          </div>
+          <div style="text-align:right;">
+            <span class="badge" id="live-hr-range">Today: —</span>
+          </div>
+        </div>
+        <div id="live-hr-chart"></div>
+      </div>
+      <div class="live-card">
+        <div class="live-card-top">
+          <div>
+            <div class="card-title">Today's Steps</div>
+            <div class="live-big" id="live-steps">—<span>steps</span></div>
+            <div class="live-sub" id="live-steps-sub">Goal: 10,000 steps</div>
+          </div>
+          <div id="live-steps-ring"></div>
+        </div>
+        <div id="live-steps-chart"></div>
+      </div>
+    </div>
+    <div class="mini-row" id="live-mini-row"></div>
+
     <div class="section-bar">
-      <h2>Google Health Metrics</h2>
+      <h2>Historical Trends</h2>
       <div class="range-group">
         <button class="range-btn" data-days="7">7 days</button>
         <button class="range-btn active" data-days="30">30 days</button>
@@ -199,7 +273,7 @@ export function renderDashboardHtml(mcpEndpointUrl: string): string {
       </div>
     </div>
     <div id="google-grid" class="grid"></div>
-    <div id="google-empty" class="panel empty hidden">No Google Health metrics cached for this window yet. Run <code>chartbridge-mcp auth google</code> and click <strong>Sync Now</strong>.</div>
+    <div id="google-empty" class="panel empty hidden">No Google Health metrics cached for this window yet. Run <code>chartbridge-mcp auth google</code> and click <strong>Full Sync</strong>.</div>
   </section>
 
   <section id="view-chart" class="hidden">
@@ -482,6 +556,133 @@ export function renderDashboardHtml(mcpEndpointUrl: string): string {
     }, 180);
   });
 
+  function timeAgo(iso) {
+    if (!iso) return "no readings yet";
+    const diffSec = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 1000));
+    if (diffSec < 60) return diffSec + "s ago";
+    const m = Math.round(diffSec / 60);
+    if (m < 60) return m + " min ago";
+    const h = Math.round(m / 60);
+    if (h < 24) return h + "h ago";
+    return new Date(iso).toLocaleDateString();
+  }
+
+  function stepsRingSvg(total, goal) {
+    const pct = Math.min(1, total / Math.max(goal, 1));
+    const r = 24, c = 2 * Math.PI * r;
+    const offset = c * (1 - pct);
+    return '<svg width="62" height="62" viewBox="0 0 62 62">' +
+      '<circle cx="31" cy="31" r="' + r + '" fill="none" stroke="#263252" stroke-width="6"></circle>' +
+      '<circle cx="31" cy="31" r="' + r + '" fill="none" stroke="#38bdf8" stroke-width="6" stroke-linecap="round" stroke-dasharray="' + c.toFixed(1) + '" stroke-dashoffset="' + offset.toFixed(1) + '" transform="rotate(-90 31 31)"></circle>' +
+      '<text x="31" y="35" text-anchor="middle" fill="#e6ecf8" font-size="12" font-weight="700">' + Math.round(pct * 100) + '%</text>' +
+      '</svg>';
+  }
+
+  function hrCurveSvg(points) {
+    if (!points || points.length === 0) return '<div class="empty" style="padding:8px 0 0;">No intraday heart rate points recorded yet today.</div>';
+    const vals = points.map((p) => p.value);
+    const min = Math.min(...vals);
+    const max = Math.max(...vals);
+    const span = Math.max(max - min, 10);
+    const w = 320, h = 64, pad = 5;
+    const pts = vals.map((v, i) => {
+      const x = pad + (vals.length === 1 ? (w - pad * 2) / 2 : (i / (vals.length - 1)) * (w - pad * 2));
+      const y = h - pad - ((v - min) / span) * (h - pad * 2);
+      return x.toFixed(1) + "," + y.toFixed(1);
+    }).join(" ");
+    return '<svg class="live-chart" viewBox="0 0 ' + w + ' ' + h + '" preserveAspectRatio="none">' +
+      '<polyline fill="none" stroke="#f87171" stroke-width="2.4" stroke-linejoin="round" points="' + pts + '"></polyline></svg>';
+  }
+
+  function hourlyStepsSvg(hourly) {
+    if (!hourly || hourly.length === 0) return "";
+    const max = Math.max(...hourly.map((h) => h.steps), 100);
+    const w = 320, h = 64, pad = 4;
+    const stepW = (w - pad * 2) / 24;
+    const bars = hourly.map((item, i) => {
+      const bh = item.steps > 0 ? Math.max(3, (item.steps / max) * (h - pad * 2)) : 2;
+      const x = pad + i * stepW + 1;
+      const y = h - pad - bh;
+      const fill = item.steps > 0 ? "#38bdf8" : "#263252";
+      return '<rect x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + Math.max(2, stepW - 2.5).toFixed(1) + '" height="' + bh.toFixed(1) + '" rx="2" fill="' + fill + '"></rect>';
+    }).join("");
+    return '<svg class="live-chart" viewBox="0 0 ' + w + ' ' + h + '" preserveAspectRatio="none">' + bars + '</svg>';
+  }
+
+  async function loadLive() {
+    const tz = new Date().getTimezoneOffset();
+    const res = await fetch("/api/live?tzOffsetMinutes=" + encodeURIComponent(tz));
+    if (!res.ok) return;
+    const d = await res.json();
+
+    const hrEl = document.getElementById("live-hr");
+    const hrSub = document.getElementById("live-hr-sub");
+    const hrRange = document.getElementById("live-hr-range");
+    if (d.latestHeartRate) {
+      hrEl.innerHTML = esc(d.latestHeartRate.value) + '<span>bpm</span>';
+      hrSub.textContent = "Latest reading: " + timeAgo(d.latestHeartRate.timestamp) + " (" + new Date(d.latestHeartRate.timestamp).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) + ")";
+    } else {
+      hrEl.innerHTML = '—<span>bpm</span>';
+      hrSub.textContent = "No heart rate readings cached yet.";
+    }
+    if (d.todayHeartRate && d.todayHeartRate.count > 0) {
+      hrRange.textContent = "Today: " + d.todayHeartRate.min + "–" + d.todayHeartRate.max + " bpm (avg " + d.todayHeartRate.avg + ")";
+    } else {
+      hrRange.textContent = "Today: —";
+    }
+    document.getElementById("live-hr-chart").innerHTML = hrCurveSvg(d.todayHeartRate ? d.todayHeartRate.points : []);
+
+    const stepsTotal = d.todaySteps ? d.todaySteps.total : 0;
+    const stepsGoal = d.todaySteps ? d.todaySteps.goal : 10000;
+    document.getElementById("live-steps").innerHTML = esc(Number(stepsTotal).toLocaleString()) + '<span>steps</span>';
+    document.getElementById("live-steps-sub").textContent = Math.round((stepsTotal / Math.max(stepsGoal, 1)) * 100) + "% of " + Number(stepsGoal).toLocaleString() + " daily goal (" + d.today + ")";
+    document.getElementById("live-steps-ring").innerHTML = stepsRingSvg(stepsTotal, stepsGoal);
+    document.getElementById("live-steps-chart").innerHTML = hourlyStepsSvg(d.todaySteps ? d.todaySteps.hourly : []);
+
+    const minis = [
+      { label: "Active Min (Today)", val: d.todayActiveMinutes, unit: "min" },
+      { label: "Calories (Today)", val: d.todayCalories, unit: "kcal" },
+      { label: "Floors (Today)", val: d.todayFloors, unit: "floors" },
+      { label: "Resting HR", val: d.latestRestingHr ? d.latestRestingHr.value : null, unit: "bpm" },
+      { label: "Blood Oxygen", val: d.latestSpo2 ? d.latestSpo2.value : null, unit: "%" },
+      { label: "Last Sleep", val: d.latestSleep ? d.latestSleep.value : null, unit: "min" },
+    ];
+    document.getElementById("live-mini-row").innerHTML = minis.map((m) => {
+      const txt = m.val === null || m.val === undefined ? "—" : fmtNum(m.val, m.unit);
+      const u = m.unit === "min" && m.val >= 90 ? "" : m.unit;
+      return '<div class="mini-card"><div class="mini-label">' + esc(m.label) + '</div><div class="mini-val">' + esc(txt) + '<span>' + esc(u) + '</span></div></div>';
+    }).join("");
+
+    const badgeText = document.getElementById("live-badge-text");
+    if (badgeText) {
+      badgeText.textContent = d.autoSyncSeconds > 0 ? "Live · Auto-sync every " + d.autoSyncSeconds + "s" : "Live · Manual sync";
+    }
+    const upd = document.getElementById("live-updated");
+    if (upd) {
+      upd.textContent = d.lastSyncAt ? "Last Google Health sync: " + timeAgo(d.lastSyncAt) : "Not synced yet";
+    }
+  }
+
+  const liveSyncBtn = document.getElementById("btn-live-sync");
+  liveSyncBtn.addEventListener("click", async () => {
+    const status = document.getElementById("sync-status");
+    liveSyncBtn.disabled = true;
+    status.textContent = "Refreshing live vitals...";
+    try {
+      const res = await fetch("/api/sync?mode=live", { method: "POST" });
+      if (res.ok) {
+        status.textContent = "Live vitals updated.";
+        await Promise.all([loadLive(), loadOverview()]);
+      } else {
+        status.textContent = "Live refresh failed";
+      }
+    } catch {
+      status.textContent = "Live refresh failed";
+    } finally {
+      liveSyncBtn.disabled = false;
+    }
+  });
+
   const syncBtn = document.getElementById("btn-sync");
   syncBtn.addEventListener("click", async () => {
     const status = document.getElementById("sync-status");
@@ -495,7 +696,7 @@ export function renderDashboardHtml(mcpEndpointUrl: string): string {
       } else {
         const okCount = (data.summaries || []).filter((s) => s.ok).length;
         status.textContent = "Synced " + okCount + " source(s).";
-        await Promise.all([loadOverview(), loadRecords()]);
+        await Promise.all([loadLive(), loadOverview(), loadRecords()]);
       }
     } catch {
       status.textContent = "Sync failed";
@@ -504,7 +705,10 @@ export function renderDashboardHtml(mcpEndpointUrl: string): string {
     }
   });
 
-  Promise.all([loadOverview(), loadRecords()]);
+  Promise.all([loadLive(), loadOverview(), loadRecords()]);
+  setInterval(() => {
+    if (!document.hidden) void loadLive();
+  }, 30000);
 })();
 </script>
 </body>
