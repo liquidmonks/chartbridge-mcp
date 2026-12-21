@@ -1,8 +1,11 @@
-// Copies non-TypeScript runtime assets (schema.sql) into dist/ after tsc.
+// Copies non-TypeScript runtime assets (schema.sql, icon) into dist/ after tsc.
 import { copyFileSync, mkdirSync, chmodSync } from "node:fs";
 import { dirname } from "node:path";
 
-const assets = [["src/storage/schema.sql", "dist/storage/schema.sql"]];
+const assets = [
+  ["src/storage/schema.sql", "dist/storage/schema.sql"],
+  ["assets/chartbridge-icon-256.png", "dist/web/chartbridge-icon-256.png"],
+];
 
 for (const [from, to] of assets) {
   mkdirSync(dirname(to), { recursive: true });

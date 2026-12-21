@@ -156,11 +156,25 @@ describe("loopback HTTP transport", () => {
     });
     const authedBase = `http://127.0.0.1:${(authedServer.address() as { port: number }).port}`;
     try {
-      // Public healthz works without auth
+      // Public healthz, icon, and legal pages work without auth
       expect((await fetch(`${authedBase}/healthz`)).status).toBe(200);
+      const iconRes = await fetch(`${authedBase}/icon.png`);
+      expect(iconRes.status).toBe(200);
+      expect(iconRes.headers.get("content-type")).toBe("image/png");
+      expect((await fetch(`${authedBase}/favicon.ico`)).status).toBe(200);
+
+      const privacyRes = await fetch(`${authedBase}/privacy`);
+      expect(privacyRes.status).toBe(200);
+      expect(await privacyRes.text()).toContain("Privacy Policy");
+
+      const termsRes = await fetch(`${authedBase}/terms`);
+      expect(termsRes.status).toBe(200);
+      expect(await termsRes.text()).toContain("Terms of Use");
 
       // Unauthenticated dashboard renders sign-in page, and API/MCP reject with 401
-      expect(await (await fetch(`${authedBase}/`)).text()).toContain("Unlock Health Hub");
+      const loginHtml = await (await fetch(`${authedBase}/`)).text();
+      expect(loginHtml).toContain("Unlock Health Hub");
+      expect(loginHtml).toContain("/icon.png");
       expect((await fetch(`${authedBase}/api/overview`)).status).toBe(401);
       expect(
         (

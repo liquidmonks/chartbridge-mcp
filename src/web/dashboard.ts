@@ -12,6 +12,7 @@ export function renderLoginHtml(): string {
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
+<link rel="icon" type="image/png" href="/icon.png" />
 <title>ChartBridge — Unlock Your Health Hub</title>
 <style>
   * { box-sizing: border-box; }
@@ -31,10 +32,10 @@ export function renderLoginHtml(): string {
     box-shadow: 0 20px 50px rgba(28, 25, 23, 0.08);
   }
   .logo {
-    width: 44px; height: 44px; border-radius: 13px; margin-bottom: 16px;
-    display: flex; align-items: center; justify-content: center;
-    background: #edf6f1; border: 1px solid #cce6da;
+    width: 48px; height: 48px; border-radius: 13px; margin-bottom: 16px;
+    overflow: hidden; border: 1px solid #e7e0d6;
   }
+  .logo img { width: 100%; height: 100%; object-fit: cover; display: block; }
   h1 { margin: 0 0 6px; font-size: 22px; font-weight: 700; letter-spacing: -0.02em; color: #1c1917; }
   p { margin: 0 0 22px; font-size: 13.5px; color: #78716c; line-height: 1.5; }
   input {
@@ -51,20 +52,26 @@ export function renderLoginHtml(): string {
   button:hover { background: #19644b; }
   button:active { transform: scale(0.99); }
   .err { color: #d94848; font-size: 13px; margin-top: 12px; min-height: 18px; }
+  .legal { margin-top: 14px; display: flex; justify-content: center; gap: 14px; font-size: 12px; color: #78716c; }
+  .legal a { color: #1f7a5c; text-decoration: none; font-weight: 600; }
+  .legal a:hover { text-decoration: underline; }
 </style>
 </head>
 <body>
   <form class="card" id="login-form">
     <div class="logo">
-      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#1f7a5c" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M22 12h-4l-3 9L9 3l-3 9H2"></path>
-      </svg>
+      <img src="/icon.png" alt="ChartBridge" width="48" height="48" />
     </div>
     <h1>ChartBridge</h1>
     <p>Enter your private access token to unlock your encrypted Google Health &amp; LiveWell dashboard.</p>
     <input type="password" id="token" placeholder="Paste access token" autocomplete="current-password" required />
     <button type="submit">Unlock Health Hub</button>
     <div class="err" id="err"></div>
+    <div class="legal">
+      <a href="/privacy">Privacy Policy</a>
+      <span>&middot;</span>
+      <a href="/terms">Terms of Use</a>
+    </div>
   </form>
 <script>
 document.getElementById("login-form").addEventListener("submit", async (e) => {
@@ -87,6 +94,7 @@ export function renderDashboardHtml(mcpEndpointUrl: string): string {
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
+<link rel="icon" type="image/png" href="/icon.png" />
 <title>ChartBridge — Personal Health &amp; AI Hub</title>
 <style>
   :root {
@@ -164,10 +172,10 @@ export function renderDashboardHtml(mcpEndpointUrl: string): string {
   }
   .brand { display: flex; align-items: center; gap: 12px; }
   .brand-icon {
-    width: 38px; height: 38px; border-radius: 12px; flex-shrink: 0;
-    display: flex; align-items: center; justify-content: center;
-    background: var(--sage-soft); border: 1px solid rgba(31, 122, 92, 0.24);
+    width: 40px; height: 40px; border-radius: 12px; flex-shrink: 0;
+    overflow: hidden; border: 1px solid var(--border);
   }
+  .brand-icon img { width: 100%; height: 100%; object-fit: cover; display: block; }
   .brand h1 { margin: 0; font-size: 18px; font-weight: 700; letter-spacing: -0.02em; }
   .brand p { margin: 1px 0 0; color: var(--muted); font-size: 12px; }
   .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
@@ -415,9 +423,7 @@ export function renderDashboardHtml(mcpEndpointUrl: string): string {
   <header>
     <div class="brand">
       <div class="brand-icon">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--sage)" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M22 12h-4l-3 9L9 3l-3 9H2"></path>
-        </svg>
+        <img src="/icon.png" alt="ChartBridge" width="40" height="40" />
       </div>
       <div>
         <h1>ChartBridge</h1>
@@ -1248,3 +1254,135 @@ export function renderDashboardHtml(mcpEndpointUrl: string): string {
 </body>
 </html>`;
 }
+
+function renderLegalPage(title: string, subtitle: string, bodyHtml: string, active: "privacy" | "terms"): string {
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<link rel="icon" type="image/png" href="/icon.png" />
+<title>${title} — ChartBridge</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; padding: 28px 20px 64px;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif;
+    color: #1c1917; line-height: 1.6;
+    background:
+      radial-gradient(880px circle at 6% 0%, rgba(31, 122, 92, 0.08), transparent 55%),
+      radial-gradient(740px circle at 95% 10%, rgba(217, 72, 72, 0.06), transparent 55%),
+      #f7f4ef;
+  }
+  .wrap { max-width: 760px; margin: 0 auto; }
+  .header {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 14px 18px; border-radius: 18px; margin-bottom: 22px;
+    background: rgba(255, 255, 255, 0.9); border: 1px solid #e6dfd4;
+    box-shadow: 0 8px 28px rgba(28, 25, 23, 0.06);
+  }
+  .brand { display: flex; align-items: center; gap: 12px; text-decoration: none; color: inherit; }
+  .brand-icon { width: 38px; height: 38px; border-radius: 11px; overflow: hidden; border: 1px solid #e6dfd4; flex-shrink: 0; }
+  .brand-icon img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .brand-title { font-size: 16px; font-weight: 700; letter-spacing: -0.02em; }
+  .brand-sub { font-size: 12px; color: #6b645c; }
+  .nav { display: flex; gap: 10px; font-size: 13px; font-weight: 600; }
+  .nav a { color: #6b645c; text-decoration: none; padding: 6px 12px; border-radius: 10px; border: 1px solid transparent; }
+  .nav a:hover { color: #1c1917; background: #f2ede5; }
+  .nav a.active { color: #1f7a5c; background: rgba(31, 122, 92, 0.11); border-color: rgba(31, 122, 92, 0.24); }
+  .card {
+    background: #ffffff; border: 1px solid #e6dfd4; border-radius: 20px;
+    padding: 28px 30px; box-shadow: 0 8px 28px rgba(28, 25, 23, 0.06);
+  }
+  h1 { margin: 0 0 4px; font-size: 26px; font-weight: 700; letter-spacing: -0.02em; }
+  .subtitle { margin: 0 0 22px; font-size: 13.5px; color: #6b645c; }
+  h2 { margin: 22px 0 8px; font-size: 16px; font-weight: 700; color: #1f7a5c; }
+  p, ul { margin: 0 0 12px; font-size: 14.5px; color: #292524; }
+  ul { padding-left: 20px; }
+  li { margin-bottom: 6px; }
+  code { background: #f2ede5; padding: 2px 6px; border-radius: 6px; font-size: 13px; }
+  a { color: #1f7a5c; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="header">
+    <a class="brand" href="/">
+      <div class="brand-icon"><img src="/icon.png" alt="ChartBridge" width="38" height="38" /></div>
+      <div>
+        <div class="brand-title">ChartBridge</div>
+        <div class="brand-sub">By Liquid Monks</div>
+      </div>
+    </a>
+    <nav class="nav">
+      <a href="/privacy"${active === "privacy" ? ' class="active"' : ""}>Privacy Policy</a>
+      <a href="/terms"${active === "terms" ? ' class="active"' : ""}>Terms of Use</a>
+      <a href="/">Dashboard</a>
+    </nav>
+  </div>
+  <main class="card">
+    <h1>${title}</h1>
+    <p class="subtitle">${subtitle}</p>
+    ${bodyHtml}
+  </main>
+</div>
+</body>
+</html>`;
+}
+
+export function renderPrivacyHtml(): string {
+  return renderLegalPage(
+    "Privacy Policy",
+    "Last updated: December 21, 2026 · ChartBridge MCP by Liquid Monks",
+    `
+    <h2>1. Local-First &amp; Private-Instance Architecture</h2>
+    <p>ChartBridge MCP is a personal, read-only health data bridge operated on your own machine or private server. Liquid Monks does not operate a multi-tenant cloud service, does not collect telemetry, and never sells, rents, or shares your health records with third parties or advertisers.</p>
+
+    <h2>2. Data Accessed (Read-Only)</h2>
+    <p>When you explicitly authorize access via OAuth 2.0 (PKCE), ChartBridge reads only the health record categories you approve from:</p>
+    <ul>
+      <li><strong>Epic SMART on FHIR R4 / MyChart (e.g., LiveWell):</strong> patient demographics, allergies, medications, conditions, immunizations, lab/vital observations, and clinical visit notes.</li>
+      <li><strong>Google Health API v4:</strong> activity, heart rate, resting heart rate, sleep stages, SpO2, weight, and workout metrics.</li>
+    </ul>
+    <p>ChartBridge is strictly <strong>read-only</strong> and never modifies, writes, or deletes data in your Epic/MyChart or Google Health accounts.</p>
+
+    <h2>3. Storage &amp; Encryption</h2>
+    <p>OAuth tokens and cached health records are stored solely in your private instance's local SQLite cache and encrypted token store, sealed at rest with <strong>AES-256-GCM</strong>. Access to the dashboard and MCP endpoint is gated by your private access token.</p>
+
+    <h2>4. AI Client Access</h2>
+    <p>Your records are exposed only to AI assistants that you explicitly connect using your private MCP endpoint and access token.</p>
+
+    <h2>5. Revocation &amp; Deletion</h2>
+    <p>You can revoke ChartBridge's access at any time from your MyChart / Epic portal or Google Account permissions, or delete all locally stored tokens and cached records with <code>chartbridge-mcp logout all</code>.</p>
+
+    <h2>6. Contact</h2>
+    <p>Questions about this Privacy Policy can be sent to <a href="mailto:dev@liquidmonks.com">dev@liquidmonks.com</a>.</p>
+    `,
+    "privacy",
+  );
+}
+
+export function renderTermsHtml(): string {
+  return renderLegalPage(
+    "Terms of Use",
+    "Last updated: December 21, 2026 · ChartBridge MCP by Liquid Monks",
+    `
+    <h2>1. Personal Health Utility — Not a Medical Device</h2>
+    <p>ChartBridge MCP is a personal software utility for viewing and summarizing your own health records. <strong>ChartBridge is not a medical device</strong>, does not provide clinical diagnoses, medical advice, or treatment recommendations, and is not a substitute for a licensed healthcare professional. Always verify medical decisions with your clinician.</p>
+
+    <h2>2. Not a HIPAA-Covered Cloud Service</h2>
+    <p>ChartBridge is designed for individual, patient-authorized access to your own records on your own hardware or private instance. It is not offered as a commercial HIPAA-covered cloud service.</p>
+
+    <h2>3. Read-Only Access &amp; User Responsibility</h2>
+    <p>You are responsible for safeguarding your private access token, vault key, and host environment. ChartBridge connects only to health portals and APIs you explicitly authorize and never writes back to upstream clinical systems.</p>
+
+    <h2>4. Availability &amp; Warranty Disclaimer</h2>
+    <p>ChartBridge MCP is open-source software licensed under the MIT License and provided <strong>"as is"</strong> without warranty of any kind. Data completeness and timeliness depend on your upstream EHR (Epic / MyChart) and wearable (Google Health) providers.</p>
+
+    <h2>5. Contact</h2>
+    <p>Questions about these Terms of Use can be sent to <a href="mailto:dev@liquidmonks.com">dev@liquidmonks.com</a>.</p>
+    `,
+    "terms",
+  );
+}
+

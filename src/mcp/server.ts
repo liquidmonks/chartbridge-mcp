@@ -2,13 +2,14 @@
  * MCP server wiring (official @modelcontextprotocol/sdk) for stdio and loopback HTTP.
  */
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
 import { createServer as createHttpServer, type IncomingMessage, type Server as HttpServer } from "node:http";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { z } from "zod";
 import type { Logger } from "../logger.js";
-import { renderDashboardHtml, renderLoginHtml } from "../web/dashboard.js";
+import { renderDashboardHtml, renderLoginHtml, renderPrivacyHtml, renderTermsHtml } from "../web/dashboard.js";
 import { allowedHostHeaders, allowedOrigins, assertBindHostAllowed, isAllowedHostHeader, isAllowedOrigin } from "./http-guard.js";
 import { safeErrorMessage } from "./sanitize.js";
 import { TOOL_METADATA, TOOL_NAMES, buildLiveVitalsSnapshot, inputSchemas, runTool, type ToolContext } from "./tools.js";
@@ -249,6 +250,17 @@ async function readJsonBody(req: IncomingMessage, limit: number): Promise<unknow
 const DASHBOARD_CSP =
   "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:;";
 
+function loadAppIcon(): Buffer | null {
+  const candidates = [
+    new URL("../web/chartbridge-icon-256.png", import.meta.url),
+    new URL("../../assets/chartbridge-icon-256.png", import.meta.url),
+  ];
+  for (const url of candidates) {
+    if (existsSync(url)) return readFileSync(url);
+  }
+  return null;
+}
+
 /**
  * Stateless Streamable HTTP transport + web dashboard on loopback (optionally behind a
  * reverse proxy with Bearer / capability-URL / session-cookie authentication).
@@ -257,6 +269,7 @@ export async function startHttp(ctx: ToolContext, log: Logger, opts: HttpOptions
   assertBindHostAllowed(opts.host, Boolean(opts.allowNonLoopback), log);
   const maxBody = opts.maxBodyBytes ?? 1_000_000;
   const authToken = opts.authToken;
+  const appIcon = loadAppIcon();
 
   const httpServer = createHttpServer(async (req, res) => {
     const port = (httpServer.address() as { port: number }).port;
@@ -274,6 +287,30 @@ export async function startHttp(ctx: ToolContext, log: Logger, opts: HttpOptions
     // Public unauthenticated health probe (zero PHI, zero counts).
     if (url.pathname === "/healthz") {
       res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ ok: true }));
+      return;
+    }
+
+    // Public app icon & legal pages (zero PHI; required by Epic OAuth consent links).
+    if (url.pathname === "/icon.png" || url.pathname === "/favicon.ico") {
+      if (req.method !== "GET") {
+        res.writeHead(405, { Allow: "GET", "Content-Type": "application/json" }).end(JSON.stringify({ error: "Method not allowed" }));
+        return;
+      }
+      if (!appIcon) {
+        res.writeHead(404, { "Content-Type": "application/json" }).end(JSON.stringify({ error: "Not found" }));
+        return;
+      }
+      res.writeHead(200, { "Content-Type": "image/png", "Cache-Control": "public, max-age=86400" }).end(appIcon);
+      return;
+    }
+
+    if (url.pathname === "/privacy" || url.pathname === "/terms") {
+      if (req.method !== "GET") {
+        res.writeHead(405, { Allow: "GET", "Content-Type": "application/json" }).end(JSON.stringify({ error: "Method not allowed" }));
+        return;
+      }
+      const html = url.pathname === "/privacy" ? renderPrivacyHtml() : renderTermsHtml();
+      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": DASHBOARD_CSP }).end(html);
       return;
     }
 
