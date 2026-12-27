@@ -1,14 +1,14 @@
 # ChartBridge MCP — Conductor State
 
-- **Last Updated (UTC):** `2026-12-27T00:22Z`
+- **Last Updated (UTC):** `2026-12-27T17:48Z`
 - **Repository:** `liquidmonks/chartbridge-mcp` (`main` at `e80e85e`, live VPS at `e80e85e` — CI green, 117/117 tests passing)
-- **Live Site:** https://chartbridge.access.ly/ (`/healthz`, `/`, `/icon.png`, `/privacy`, `/terms`, `/api/profiles`, `/api/live`, `/api/live?profile=dahlia` all verified `200 OK`)
+- **Live Site:** https://chartbridge.access.ly/ (`/healthz`, `/`, `/icon.png`, `/privacy`, `/terms`, `/api/profiles`, `/api/live`, `/api/live?profile=dahlia`, `/api/overview?days=30&profile=dahlia` all verified `200 OK`)
 - **VPS Host:** HomeGateway `157.173.196.255` (SSH strictly `root@157.173.196.255` with `~/.ssh/id_ed25519`; service `chartbridge-mcp.service` at `/opt/chartbridge-mcp`, env `/etc/chartbridge-mcp/env` includes `CHARTBRIDGE_PROFILES=dahlia:Dahlia`, pre-CB-003 backup at `/var/lib/chartbridge-mcp/cache.db.bak-pre-cb003`)
 - **Accounts:**
-  - Google Cloud project `chartbridge-mcp` (`chartbridge-mcp-518220`): `dev@liquidmonks.com`
+  - Google Cloud project `chartbridge-mcp` (`chartbridge-mcp-518220`): `dev@liquidmonks.com` (`muffins08242004@gmail.com` added as OAuth Test User)
   - Epic on FHIR: `dev@liquidmonks.com` (login username: `liquidmonks`), app `68147` (`ChartBridge MCP (Local Dev)` — Production Ready, Automatic Client Distribution locked to `None`, untouched)
   - LiveWell (target patient account to connect once unblocked): `joeguerrier@gmail.com`
-  - Secondary Google Health profile (`dahlia` / `"Dahlia"`): `muffins08242004@gmail.com` — deployed & isolated in UI/API/MCP; waiting on Joe for (1) `dev@liquidmonks.com` passkey verification on Google Cloud Console (`chartbridge-mcp-518220`) to verify/add `muffins08242004@gmail.com` as an OAuth Test User, and (2) `muffins08242004@gmail.com` OAuth sign-in/consent.
+  - Secondary Google Health profile (`dahlia` / `"Dahlia"`): `muffins08242004@gmail.com` — **connected & live** (`google-health:dahlia`, 3 read-only scopes, refresh-token renewal, `2,106` vitals synced across 10 metric types with `0` warnings; primary profile untouched).
 
 ## Current Blocker — LiveWell / Epic Production
 - **Status:** Waiting on Epic developer team escalation reply from `open@epic.com`.
