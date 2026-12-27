@@ -95,7 +95,7 @@ describe("loopback HTTP transport", () => {
     const res = await rpc({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} });
     expect(res.status).toBe(200);
     const json = (await res.json()) as { result: { tools: Array<{ name: string }> } };
-    expect(json.result.tools).toHaveLength(10);
+    expect(json.result.tools).toHaveLength(11);
   });
 
   it("serves a tool call", async () => {

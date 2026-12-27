@@ -11,9 +11,31 @@ import { z } from "zod";
 import { open, seal, type SealedBox } from "../security/aes-gcm.js";
 import { ensurePrivateDir } from "../security/vault-key.js";
 import { DynamicClientSchema } from "./dcr.js";
+import { DEFAULT_PROFILE_ID, normalizeProfileId } from "../profiles.js";
 import type { StoredTokenSet } from "./oauth.js";
 
-export type ProviderId = "epic-fhir" | "google-health";
+export type BaseProviderId = "epic-fhir" | "google-health";
+export type ProviderId = BaseProviderId | `${BaseProviderId}:${string}`;
+
+/**
+ * Resolve the encrypted vault key for a provider and optional profile.
+ * The primary ("default") profile uses the legacy bare provider id ("google-health",
+ * "epic-fhir") so existing vaults remain 100% compatible without re-encryption.
+ */
+export function providerTokenKey(provider: BaseProviderId, profile?: string): ProviderId {
+  const norm = normalizeProfileId(profile);
+  return norm === DEFAULT_PROFILE_ID ? provider : `${provider}:${norm}`;
+}
+
+/** Parse a stored vault key into its base provider and normalized profile id. */
+export function parseTokenKey(key: ProviderId): { provider: BaseProviderId; profile: string } {
+  const idx = key.indexOf(":");
+  if (idx < 0) return { provider: key as BaseProviderId, profile: DEFAULT_PROFILE_ID };
+  return {
+    provider: key.slice(0, idx) as BaseProviderId,
+    profile: normalizeProfileId(key.slice(idx + 1)),
+  };
+}
 
 export interface TokenStore {
   get(provider: ProviderId): Promise<StoredTokenSet | undefined>;

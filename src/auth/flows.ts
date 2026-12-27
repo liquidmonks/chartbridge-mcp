@@ -35,17 +35,23 @@ import {
   type StoredTokenSet,
 } from "./oauth.js";
 import { createPkcePair } from "./pkce.js";
-import type { ProviderId, TokenStore } from "./token-store.js";
+import { DEFAULT_PROFILE_ID, normalizeProfileId } from "../profiles.js";
+import { parseTokenKey, providerTokenKey, type ProviderId, type TokenStore } from "./token-store.js";
 
 export interface LoginDeps {
   store: TokenStore;
   onAuthorizeUrl: (url: string) => void;
   fetchImpl?: FetchLike;
   timeoutMs?: number;
+  /** Optional profile id (defaults to "default" / primary). */
+  profile?: string;
+  /** Optional OAuth login_hint email for Google sign-in. */
+  loginHint?: string;
 }
 
 export interface LoginResult {
   provider: ProviderId;
+  profile: string;
   scopeCheck: ScopeCheck;
   hasRefreshToken: boolean;
   /** True when access can be renewed with an Epic dynamic client (device key) instead of a refresh token. */
@@ -107,9 +113,12 @@ export async function loginEpic(cfg: EpicConfig, deps: LoginDeps): Promise<Login
           "you will need to re-run login when the token expires.",
       );
     }
-    await deps.store.set("epic-fhir", stored);
+    const profile = normalizeProfileId(deps.profile);
+    const tokenKey = providerTokenKey("epic-fhir", profile);
+    await deps.store.set(tokenKey, stored);
     return {
-      provider: "epic-fhir",
+      provider: tokenKey,
+      profile,
       scopeCheck: verifyGrantedScopes(EPIC_READ_SCOPES, stored.grantedScopes),
       hasRefreshToken: Boolean(stored.refreshToken),
       hasDynamicClient: Boolean(stored.dynamicClient),
@@ -156,10 +165,14 @@ async function registerAndSwap(
 }
 
 export async function loginGoogle(cfg: GoogleConfig, deps: LoginDeps): Promise<LoginResult> {
+  const profile = normalizeProfileId(deps.profile);
+  const tokenKey = providerTokenKey("google-health", profile);
   const scopes = [...GOOGLE_HEALTH_READ_SCOPES];
   const pkce = createPkcePair();
   const listener = await startCallbackListener(cfg.redirectUri, pkce.state, { timeoutMs: deps.timeoutMs });
   try {
+    const extraParams: Record<string, string> = { access_type: "offline", prompt: "consent" };
+    if (deps.loginHint) extraParams.login_hint = deps.loginHint;
     deps.onAuthorizeUrl(
       buildAuthorizationUrl({
         authorizationEndpoint: GOOGLE_AUTH_ENDPOINT,
@@ -168,7 +181,7 @@ export async function loginGoogle(cfg: GoogleConfig, deps: LoginDeps): Promise<L
         scopes,
         pkce,
         // NOTE: include_granted_scopes is intentionally omitted (legacy Fit scopes cause 403s).
-        extraParams: { access_type: "offline", prompt: "consent" },
+        extraParams,
       }),
     );
     const { code } = await listener.result;
@@ -182,9 +195,10 @@ export async function loginGoogle(cfg: GoogleConfig, deps: LoginDeps): Promise<L
       fetchImpl: deps.fetchImpl,
     });
     const tokens: StoredTokenSet = { ...toStoredTokenSet(res, scopes), tokenEndpoint: GOOGLE_TOKEN_ENDPOINT };
-    await deps.store.set("google-health", tokens);
+    await deps.store.set(tokenKey, tokens);
     return {
-      provider: "google-health",
+      provider: tokenKey,
+      profile,
       scopeCheck: verifyGrantedScopes(scopes, tokens.grantedScopes),
       hasRefreshToken: Boolean(tokens.refreshToken),
       hasDynamicClient: false,
@@ -197,7 +211,10 @@ export async function loginGoogle(cfg: GoogleConfig, deps: LoginDeps): Promise<L
 
 export class ReauthRequiredError extends Error {
   constructor(provider: ProviderId) {
-    super(`Stored ${provider} session has expired. Run: chartbridge-mcp auth ${provider === "epic-fhir" ? "epic" : "google"}`);
+    const { provider: base, profile } = parseTokenKey(provider);
+    const cliSource = base === "epic-fhir" ? "epic" : "google";
+    const profileFlag = profile !== DEFAULT_PROFILE_ID ? ` --profile ${profile}` : "";
+    super(`Stored ${provider} session has expired. Run: chartbridge-mcp auth ${cliSource}${profileFlag}`);
     this.name = "ReauthRequiredError";
   }
 }

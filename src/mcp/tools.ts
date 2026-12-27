@@ -8,17 +8,26 @@
  */
 import { z } from "zod";
 import type { NormalizedRecords, SourceAttribution, VitalType } from "../adapters/types.js";
+import {
+  DEFAULT_PROFILE_ID,
+  PROFILE_ID_REGEX,
+  mergeProfiles,
+  normalizeProfileId,
+  type ProfileDefinition,
+} from "../profiles.js";
 import type { SyncState } from "../storage/db.js";
 import { SEARCH_CATEGORIES, searchRecords, type SearchCategory } from "../storage/search.js";
 import { ToolInputError } from "./sanitize.js";
 
 export interface RecordReader {
-  getAll(): NormalizedRecords;
-  syncStates(): SyncState[];
+  getAll(profile?: string): NormalizedRecords;
+  syncStates(profile?: string): SyncState[];
+  listProfiles?(): string[];
 }
 
 export interface ToolContext {
   reader: RecordReader;
+  profiles?: readonly ProfileDefinition[];
   now?: () => Date;
 }
 
@@ -66,12 +75,21 @@ const isoDate = z
 const MEDICATION_ACTIVE = new Set(["active", "on-hold", "draft"]);
 const MEDICATION_STOPPED = new Set(["stopped", "completed", "cancelled", "ended", "entered-in-error"]);
 
-function envelope<T>(ctx: ToolContext, items: T[], extra: Record<string, unknown> = {}) {
+const profileParam = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .regex(PROFILE_ID_REGEX, "Use lowercase letters, numbers, or hyphens (1-32 chars)")
+  .optional()
+  .describe('Optional profile id (e.g. "default" or "dahlia"). Omit for the primary profile.');
+
+function envelope<T>(ctx: ToolContext, items: T[], extra: Record<string, unknown> = {}, profile = DEFAULT_PROFILE_ID) {
   return {
     generatedAt: (ctx.now?.() ?? new Date()).toISOString(),
+    profile,
     count: items.length,
     items,
-    lastSync: ctx.reader.syncStates().map((s) => ({ source: s.source, lastSyncAt: s.lastSyncAt })),
+    lastSync: ctx.reader.syncStates(profile).map((s) => ({ source: s.source, lastSyncAt: s.lastSyncAt })),
     ...extra,
   };
 }
@@ -84,7 +102,9 @@ const inSources = (attr: SourceAttribution, sources?: readonly string[]) =>
 /* ----------------------------- input schemas ------------------------------ */
 
 export const inputSchemas = {
+  list_profiles: {},
   get_patient_summary: {
+    profile: profileParam,
     includeSources: z
       .array(z.enum(SOURCE_IDS))
       .max(SOURCE_IDS.length)
@@ -92,9 +112,11 @@ export const inputSchemas = {
       .describe("Limit the summary to these sources (default: all connected sources)."),
   },
   list_medications: {
+    profile: profileParam,
     status: z.enum(["active", "stopped", "all"]).optional().describe('Medication status filter (default "active").'),
   },
   list_conditions: {
+    profile: profileParam,
     clinicalStatus: z
       .string()
       .trim()
@@ -104,14 +126,17 @@ export const inputSchemas = {
       .describe('FHIR clinical status, e.g. "active", "resolved", "inactive", or "all" (default "all").'),
   },
   list_immunizations: {
+    profile: profileParam,
     sinceDate: isoDate.optional().describe("Only include immunizations on/after this date (YYYY-MM-DD)."),
   },
   list_recent_vitals: {
+    profile: profileParam,
     type: z.enum(VITAL_TYPES).optional().describe("Vital type filter (default: all types)."),
     days: z.number().int().min(1).max(365).optional().describe("Lookback window in days (default 30)."),
     limit: z.number().int().min(1).max(1000).optional().describe("Maximum rows (default 200)."),
   },
   get_visit_notes: {
+    profile: profileParam,
     documentId: z
       .string()
       .regex(/^[A-Za-z0-9\-.]{1,64}$/)
@@ -120,14 +145,17 @@ export const inputSchemas = {
     limit: z.number().int().min(1).max(50).optional().describe("Maximum notes when listing (default 5)."),
   },
   search_health_records: {
+    profile: profileParam,
     query: z.string().trim().min(2).max(200).describe("Free-text search query."),
     category: z.enum(SEARCH_CATEGORIES as [SearchCategory, ...SearchCategory[]]).optional(),
     limit: z.number().int().min(1).max(100).optional().describe("Maximum results (default 20)."),
   },
   get_google_health_overview: {
+    profile: profileParam,
     days: z.number().int().min(1).max(365).optional().describe("Lookback window in days (default 30)."),
   },
   get_live_vitals: {
+    profile: profileParam,
     tzOffsetMinutes: z
       .number()
       .int()
@@ -137,6 +165,7 @@ export const inputSchemas = {
       .describe("Timezone offset in minutes west of UTC (e.g. 360 for US Central Time, default 360)."),
   },
   query_vitals_range: {
+    profile: profileParam,
     type: z.enum(VITAL_TYPES).describe("Metric type to inspect (e.g. heart-rate, sleep, exercise, steps, spo2)."),
     hoursBack: z.number().min(0.25).max(24 * 365).optional().describe("Lookback window in hours from now (default 24)."),
     startIso: z.string().optional().describe("Optional ISO-8601 start timestamp (overrides hoursBack)."),
@@ -157,8 +186,28 @@ type Args<K extends keyof typeof inputSchemas> = z.infer<z.ZodObject<(typeof inp
 /* -------------------------------- handlers -------------------------------- */
 
 export const handlers = {
+  list_profiles(ctx: ToolContext) {
+    const discovered = ctx.reader.listProfiles?.() ?? [];
+    const profiles = mergeProfiles(ctx.profiles ?? [], discovered).map((p) => {
+      const states = ctx.reader.syncStates(p.id);
+      return {
+        id: p.id,
+        label: p.label,
+        isDefault: p.isDefault,
+        sources: states.map((s) => ({ source: s.source, lastSyncAt: s.lastSyncAt })),
+      };
+    });
+    return {
+      generatedAt: (ctx.now?.() ?? new Date()).toISOString(),
+      count: profiles.length,
+      profiles,
+      notice: NOTICE,
+    };
+  },
+
   get_patient_summary(ctx: ToolContext, args: Args<"get_patient_summary">) {
-    const r = ctx.reader.getAll();
+    const profile = normalizeProfileId(args.profile);
+    const r = ctx.reader.getAll(profile);
     const src = args.includeSources;
     const meds = r.medications.filter((m) => inSources(m.attribution, src));
     const conds = r.conditions.filter((c) => inSources(c.attribution, src));
@@ -166,6 +215,7 @@ export const handlers = {
     const patient = r.patient && inSources(r.patient.attribution, src) ? r.patient : undefined;
     return {
       generatedAt: (ctx.now?.() ?? new Date()).toISOString(),
+      profile,
       demographics: patient ?? null,
       allergies: allergies.map((a) => ({
         substance: a.substance,
@@ -181,15 +231,16 @@ export const handlers = {
         vitals: r.vitals.filter((v) => inSources(v.attribution, src)).length,
         notes: r.notes.filter((n) => inSources(n.attribution, src)).length,
       },
-      lastSync: ctx.reader.syncStates().filter((s) => !src || src.includes(s.source as (typeof SOURCE_IDS)[number])),
+      lastSync: ctx.reader.syncStates(profile).filter((s) => !src || src.includes(s.source as (typeof SOURCE_IDS)[number])),
       notice: NOTICE,
     };
   },
 
   list_medications(ctx: ToolContext, args: Args<"list_medications">) {
+    const profile = normalizeProfileId(args.profile);
     const status = args.status ?? "active";
     const items = ctx.reader
-      .getAll()
+      .getAll(profile)
       .medications.filter((m) =>
         status === "all" ? true : status === "active" ? MEDICATION_ACTIVE.has(m.status) : MEDICATION_STOPPED.has(m.status),
       )
@@ -206,13 +257,14 @@ export const handlers = {
         fhirReference: m.attribution.sourceRef,
         attribution: m.attribution,
       }));
-    return envelope(ctx, items, { filter: { status } });
+    return envelope(ctx, items, { filter: { status } }, profile);
   },
 
   list_conditions(ctx: ToolContext, args: Args<"list_conditions">) {
+    const profile = normalizeProfileId(args.profile);
     const wanted = args.clinicalStatus ?? "all";
     const items = ctx.reader
-      .getAll()
+      .getAll(profile)
       .conditions.filter((c) => wanted === "all" || c.clinicalStatus === wanted)
       .sort((a, b) => byDateDesc(a.onsetDate ?? a.recordedDate, b.onsetDate ?? b.recordedDate))
       .map((c) => ({
@@ -225,13 +277,14 @@ export const handlers = {
         recordedDate: c.recordedDate,
         attribution: c.attribution,
       }));
-    return envelope(ctx, items, { filter: { clinicalStatus: wanted } });
+    return envelope(ctx, items, { filter: { clinicalStatus: wanted } }, profile);
   },
 
   list_immunizations(ctx: ToolContext, args: Args<"list_immunizations">) {
+    const profile = normalizeProfileId(args.profile);
     const since = args.sinceDate;
     const items = ctx.reader
-      .getAll()
+      .getAll(profile)
       .immunizations.filter((i) => !since || (i.occurrenceDate ?? "") >= since)
       .sort((a, b) => byDateDesc(a.occurrenceDate, b.occurrenceDate))
       .map((i) => ({
@@ -243,15 +296,16 @@ export const handlers = {
         expirationDate: i.expirationDate,
         attribution: i.attribution,
       }));
-    return envelope(ctx, items, { filter: { sinceDate: since ?? null } });
+    return envelope(ctx, items, { filter: { sinceDate: since ?? null } }, profile);
   },
 
   list_recent_vitals(ctx: ToolContext, args: Args<"list_recent_vitals">) {
+    const profile = normalizeProfileId(args.profile);
     const days = args.days ?? 30;
     const limit = args.limit ?? 200;
     const cutoffMs = (ctx.now?.() ?? new Date()).getTime() - days * 86_400_000;
     const items = ctx.reader
-      .getAll()
+      .getAll(profile)
       .vitals.filter((v) => (!args.type || v.type === args.type) && Date.parse(v.effectiveDate) >= cutoffMs)
       .sort((a, b) => Date.parse(b.effectiveDate) - Date.parse(a.effectiveDate))
       .slice(0, limit)
@@ -265,31 +319,34 @@ export const handlers = {
         effectiveEnd: v.effectiveEnd,
         attribution: v.attribution,
       }));
-    return envelope(ctx, items, { filter: { type: args.type ?? "all", days, limit } });
+    return envelope(ctx, items, { filter: { type: args.type ?? "all", days, limit } }, profile);
   },
 
   get_visit_notes(ctx: ToolContext, args: Args<"get_visit_notes">) {
-    const notes = ctx.reader.getAll().notes.sort((a, b) => byDateDesc(a.date, b.date));
+    const profile = normalizeProfileId(args.profile);
+    const notes = ctx.reader.getAll(profile).notes.sort((a, b) => byDateDesc(a.date, b.date));
     if (args.documentId) {
       const note = notes.find((n) => n.id === args.documentId);
       if (!note) throw new ToolInputError(`No cached visit note with id "${args.documentId}"`);
-      return envelope(ctx, [note]);
+      return envelope(ctx, [note], {}, profile);
     }
     const limit = args.limit ?? 5;
-    return envelope(ctx, notes.slice(0, limit), { filter: { limit } });
+    return envelope(ctx, notes.slice(0, limit), { filter: { limit } }, profile);
   },
 
   search_health_records(ctx: ToolContext, args: Args<"search_health_records">) {
-    const hits = searchRecords(ctx.reader.getAll(), args.query, { category: args.category, limit: args.limit ?? 20 });
-    return envelope(ctx, hits, { query: args.query, category: args.category ?? "all" });
+    const profile = normalizeProfileId(args.profile);
+    const hits = searchRecords(ctx.reader.getAll(profile), args.query, { category: args.category, limit: args.limit ?? 20 });
+    return envelope(ctx, hits, { query: args.query, category: args.category ?? "all" }, profile);
   },
 
   get_google_health_overview(ctx: ToolContext, args: Args<"get_google_health_overview">) {
+    const profile = normalizeProfileId(args.profile);
     const days = args.days ?? 30;
     const now = ctx.now?.() ?? new Date();
     const cutoffMs = now.getTime() - days * 86_400_000;
     const vitals = ctx.reader
-      .getAll()
+      .getAll(profile)
       .vitals.filter(
         (v) =>
           v.attribution.source === "google-health" &&
@@ -373,11 +430,12 @@ export const handlers = {
 
     return {
       generatedAt: now.toISOString(),
+      profile,
       windowDays: days,
       totalDataPoints: vitals.length,
       metrics,
       lastSync: ctx.reader
-        .syncStates()
+        .syncStates(profile)
         .filter((s) => s.source === "google-health")
         .map((s) => ({ source: s.source, lastSyncAt: s.lastSyncAt, warnings: s.warnings })),
       notice: NOTICE,
@@ -385,13 +443,15 @@ export const handlers = {
   },
 
   get_live_vitals(ctx: ToolContext, args: Args<"get_live_vitals">) {
+    const profile = normalizeProfileId(args.profile);
     return {
-      ...buildLiveVitalsSnapshot(ctx, args.tzOffsetMinutes ?? 360, 0),
+      ...buildLiveVitalsSnapshot(ctx, args.tzOffsetMinutes ?? 360, 0, profile),
       notice: NOTICE,
     };
   },
 
   query_vitals_range(ctx: ToolContext, args: Args<"query_vitals_range">) {
+    const profile = normalizeProfileId(args.profile);
     const now = ctx.now?.() ?? new Date();
     const endMs = args.endIso && !Number.isNaN(Date.parse(args.endIso)) ? Date.parse(args.endIso) : now.getTime();
     const hoursBack = args.hoursBack ?? 24;
@@ -402,7 +462,7 @@ export const handlers = {
     const limit = args.limit ?? 150;
 
     const matching = ctx.reader
-      .getAll()
+      .getAll(profile)
       .vitals.filter((v) => {
         if (v.type !== args.type) return false;
         const ts = Date.parse(v.effectiveDate);
@@ -461,20 +521,30 @@ export const handlers = {
       attribution: v.attribution,
     }));
 
-    return envelope(ctx, items, {
-      type: args.type,
-      range: { start: new Date(startMs).toISOString(), end: new Date(endMs).toISOString() },
-      totalMatching: matching.length,
-      stats,
-      buckets,
-      notice: NOTICE,
-    });
+    return envelope(
+      ctx,
+      items,
+      {
+        type: args.type,
+        range: { start: new Date(startMs).toISOString(), end: new Date(endMs).toISOString() },
+        totalMatching: matching.length,
+        stats,
+        buckets,
+        notice: NOTICE,
+      },
+      profile,
+    );
   },
 };
 
 export type ToolName = keyof typeof inputSchemas;
 
 export const TOOL_METADATA: Record<ToolName, { title: string; description: string }> = {
+  list_profiles: {
+    title: "List profiles",
+    description:
+      'List available ChartBridge health profiles (e.g. "default" / Primary and any secondary profiles such as "dahlia") and their last sync times.',
+  },
   get_patient_summary: {
     title: "Patient summary",
     description:
@@ -542,7 +612,13 @@ export function runTool(name: ToolName, ctx: ToolContext, rawArgs: unknown): unk
  * latest heart rate + today's intraday HR curve, today's total steps + 24 hourly step bars,
  * plus today's calories, active minutes, floors, SpO2, resting HR, and latest sleep.
  */
-export function buildLiveVitalsSnapshot(ctx: ToolContext, tzOffsetMinutes = 0, autoSyncSeconds = 0) {
+export function buildLiveVitalsSnapshot(
+  ctx: ToolContext,
+  tzOffsetMinutes = 0,
+  autoSyncSeconds = 0,
+  profile = DEFAULT_PROFILE_ID,
+) {
+  const prof = normalizeProfileId(profile);
   const now = ctx.now?.() ?? new Date();
   const clampedOffset = Math.max(-840, Math.min(840, Math.trunc(tzOffsetMinutes)));
   const localDayKey = (iso: string): string => {
@@ -560,7 +636,7 @@ export function buildLiveVitalsSnapshot(ctx: ToolContext, tzOffsetMinutes = 0, a
 
   const today = localDayKey(now.toISOString());
   const vitals = ctx.reader
-    .getAll()
+    .getAll(prof)
     .vitals.filter((v) => v.attribution.source === "google-health" && v.value !== undefined)
     .sort((a, b) => Date.parse(b.effectiveDate) - Date.parse(a.effectiveDate));
 
@@ -598,9 +674,10 @@ export function buildLiveVitalsSnapshot(ctx: ToolContext, tzOffsetMinutes = 0, a
     return item ? { value: Math.round(item.value! * 10) / 10, unit: item.unit ?? "", timestamp: item.effectiveDate } : null;
   };
 
-  const googleSync = ctx.reader.syncStates().find((s) => s.source === "google-health");
+  const googleSync = ctx.reader.syncStates(prof).find((s) => s.source === "google-health");
   return {
     generatedAt: now.toISOString(),
+    profile: prof,
     today,
     autoSyncSeconds,
     lastSyncAt: googleSync?.lastSyncAt ?? null,

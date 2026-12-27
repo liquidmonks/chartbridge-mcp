@@ -148,6 +148,8 @@ export function emptyRecords(): NormalizedRecords {
 
 export interface SyncResult {
   source: SourceId;
+  /** Profile id this sync belongs to (defaults to "default"). */
+  profile?: string;
   records: NormalizedRecords;
   grantedScopes: string[];
   warnings: string[];
@@ -156,6 +158,8 @@ export interface SyncResult {
 /** Contract every read-only data source adapter implements. */
 export interface HealthDataAdapter {
   readonly source: SourceId;
+  /** Profile id this adapter fetches for (defaults to "default"). */
+  readonly profile?: string;
   /** Fetch and normalize everything the granted scopes allow. Must be read-only. */
   fetchAll(): Promise<SyncResult>;
 }

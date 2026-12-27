@@ -20,6 +20,7 @@ import type {
   VisitNote,
   Vital,
 } from "../adapters/types.js";
+import { DEFAULT_PROFILE_ID, normalizeProfileId } from "../profiles.js";
 import { emptyRecords } from "../adapters/types.js";
 
 export type RecordCategory = "patient" | "allergy" | "medication" | "condition" | "immunization" | "vital" | "note";
@@ -36,6 +37,7 @@ interface CategoryMap {
 
 export interface SyncState {
   source: SourceId;
+  profile: string;
   lastSyncAt: string;
   grantedScopes: string[];
   warnings: string[];
@@ -84,65 +86,127 @@ export class HealthCache {
     this.db.pragma("journal_mode = WAL");
     this.db.pragma("foreign_keys = ON");
     this.db.pragma("secure_delete = ON");
+    this.migrateToV2IfNeeded();
     this.db.exec(loadSchema());
-    this.db.prepare("INSERT OR IGNORE INTO meta (key, value) VALUES ('schema_version', '1')").run();
+    this.db.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES ('schema_version', '2')").run();
   }
 
-  private aad(source: string, category: string, id: string): string {
-    return `${source}|${category}|${id}`;
-  }
-
-  private encode(source: string, category: string, id: string, value: unknown): string {
-    const json = JSON.stringify(value);
-    return this.encrypt ? sealToString(json, this.key!, this.aad(source, category, id)) : json;
-  }
-
-  private decode(row: { source: string; category: string; id: string; payload: string; encrypted: number }): unknown {
-    if (row.encrypted) {
-      if (!this.key) throw new Error("Encrypted cache rows present but no key configured");
-      return JSON.parse(openFromString(row.payload, this.key, this.aad(row.source, row.category, row.id)));
-    }
-    return JSON.parse(row.payload);
-  }
-
-  /** Atomically replace all cached records for a source with a fresh sync result. */
-  replaceSource(result: SyncResult): void {
-    const fetchedAt = new Date(this.now()).toISOString();
-    const expiresAt = this.now() + this.ttlMs;
-    const insert = this.db.prepare(
-      "INSERT OR REPLACE INTO records (id, source, category, payload, encrypted, fetched_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-    );
-    const put = (category: RecordCategory, id: string, value: unknown) =>
-      insert.run(id, result.source, category, this.encode(result.source, category, id, value), this.encrypt ? 1 : 0, fetchedAt, expiresAt);
+  /**
+   * Atomically upgrade legacy v1 databases (without a `profile` column) to v2.
+   * Existing rows are copied byte-for-byte into `profile = 'default'` so AES-GCM
+   * ciphertexts remain valid without re-encryption.
+   */
+  private migrateToV2IfNeeded(): void {
+    const recCols = this.db.pragma("table_info(records)") as Array<{ name: string }>;
+    const needsRecMigrate = recCols.length > 0 && !recCols.some((c) => c.name === "profile");
+    const syncCols = this.db.pragma("table_info(sync_state)") as Array<{ name: string }>;
+    const needsSyncMigrate = syncCols.length > 0 && !syncCols.some((c) => c.name === "profile");
+    if (!needsRecMigrate && !needsSyncMigrate) return;
 
     const tx = this.db.transaction(() => {
-      this.db.prepare("DELETE FROM records WHERE source = ?").run(result.source);
-      const r = result.records;
-      if (r.patient) put("patient", r.patient.id, r.patient);
-      for (const x of r.allergies) put("allergy", x.id, x);
-      for (const x of r.medications) put("medication", x.id, x);
-      for (const x of r.conditions) put("condition", x.id, x);
-      for (const x of r.immunizations) put("immunization", x.id, x);
-      for (const x of r.vitals) put("vital", x.id, x);
-      for (const x of r.notes) put("note", x.id, x);
-      this.db
-        .prepare(
-          "INSERT OR REPLACE INTO sync_state (source, last_sync_at, granted_scopes, warnings) VALUES (?, ?, ?, ?)",
-        )
-        .run(result.source, fetchedAt, JSON.stringify(result.grantedScopes), JSON.stringify(result.warnings));
+      if (needsRecMigrate) {
+        this.db.exec(`
+          CREATE TABLE records_v2 (
+            profile     TEXT    NOT NULL DEFAULT 'default',
+            id          TEXT    NOT NULL,
+            source      TEXT    NOT NULL CHECK (source IN ('epic-fhir', 'google-health', 'pharmacy')),
+            category    TEXT    NOT NULL CHECK (category IN ('patient', 'allergy', 'medication', 'condition', 'immunization', 'vital', 'note')),
+            payload     TEXT    NOT NULL,
+            encrypted   INTEGER NOT NULL DEFAULT 1 CHECK (encrypted IN (0, 1)),
+            fetched_at  TEXT    NOT NULL,
+            expires_at  INTEGER NOT NULL,
+            PRIMARY KEY (profile, source, category, id)
+          );
+          INSERT INTO records_v2 (profile, id, source, category, payload, encrypted, fetched_at, expires_at)
+          SELECT 'default', id, source, category, payload, encrypted, fetched_at, expires_at FROM records;
+          DROP TABLE records;
+          ALTER TABLE records_v2 RENAME TO records;
+          CREATE INDEX IF NOT EXISTS idx_records_category         ON records (category);
+          CREATE INDEX IF NOT EXISTS idx_records_profile_category ON records (profile, category);
+          CREATE INDEX IF NOT EXISTS idx_records_expires          ON records (expires_at);
+        `);
+      }
+      if (needsSyncMigrate) {
+        this.db.exec(`
+          CREATE TABLE sync_state_v2 (
+            profile         TEXT NOT NULL DEFAULT 'default',
+            source          TEXT NOT NULL,
+            last_sync_at    TEXT NOT NULL,
+            granted_scopes  TEXT NOT NULL DEFAULT '[]',
+            warnings        TEXT NOT NULL DEFAULT '[]',
+            PRIMARY KEY (profile, source)
+          );
+          INSERT INTO sync_state_v2 (profile, source, last_sync_at, granted_scopes, warnings)
+          SELECT 'default', source, last_sync_at, granted_scopes, warnings FROM sync_state;
+          DROP TABLE sync_state;
+          ALTER TABLE sync_state_v2 RENAME TO sync_state;
+        `);
+      }
     });
     tx();
   }
 
-  /** Incrementally upsert fresh records for a source without deleting older cached history. */
-  mergeSource(result: SyncResult): void {
+  /**
+   * Legacy v1 rows under the `"default"` profile bind `${source}|${category}|${id}` as AAD.
+   * Secondary profiles bind `${profile}|${source}|${category}|${id}` to prevent cross-profile swap.
+   */
+  private aad(profile: string, source: string, category: string, id: string): string {
+    return profile === DEFAULT_PROFILE_ID ? `${source}|${category}|${id}` : `${profile}|${source}|${category}|${id}`;
+  }
+
+  private encode(profile: string, source: string, category: string, id: string, value: unknown): string {
+    const json = JSON.stringify(value);
+    return this.encrypt ? sealToString(json, this.key!, this.aad(profile, source, category, id)) : json;
+  }
+
+  private decode(row: { profile: string; source: string; category: string; id: string; payload: string; encrypted: number }): unknown {
+    if (row.encrypted) {
+      if (!this.key) throw new Error("Encrypted cache rows present but no key configured");
+      return JSON.parse(openFromString(row.payload, this.key, this.aad(row.profile, row.source, row.category, row.id)));
+    }
+    return JSON.parse(row.payload);
+  }
+
+  /** Atomically replace all cached records for a source within a profile with a fresh sync result. */
+  replaceSource(result: SyncResult, profile?: string): void {
+    const prof = normalizeProfileId(profile ?? result.profile);
     const fetchedAt = new Date(this.now()).toISOString();
     const expiresAt = this.now() + this.ttlMs;
     const insert = this.db.prepare(
-      "INSERT OR REPLACE INTO records (id, source, category, payload, encrypted, fetched_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      "INSERT OR REPLACE INTO records (profile, id, source, category, payload, encrypted, fetched_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
     );
     const put = (category: RecordCategory, id: string, value: unknown) =>
-      insert.run(id, result.source, category, this.encode(result.source, category, id, value), this.encrypt ? 1 : 0, fetchedAt, expiresAt);
+      insert.run(prof, id, result.source, category, this.encode(prof, result.source, category, id, value), this.encrypt ? 1 : 0, fetchedAt, expiresAt);
+
+    const tx = this.db.transaction(() => {
+      this.db.prepare("DELETE FROM records WHERE profile = ? AND source = ?").run(prof, result.source);
+      const r = result.records;
+      if (r.patient) put("patient", r.patient.id, r.patient);
+      for (const x of r.allergies) put("allergy", x.id, x);
+      for (const x of r.medications) put("medication", x.id, x);
+      for (const x of r.conditions) put("condition", x.id, x);
+      for (const x of r.immunizations) put("immunization", x.id, x);
+      for (const x of r.vitals) put("vital", x.id, x);
+      for (const x of r.notes) put("note", x.id, x);
+      this.db
+        .prepare(
+          "INSERT OR REPLACE INTO sync_state (profile, source, last_sync_at, granted_scopes, warnings) VALUES (?, ?, ?, ?, ?)",
+        )
+        .run(prof, result.source, fetchedAt, JSON.stringify(result.grantedScopes), JSON.stringify(result.warnings));
+    });
+    tx();
+  }
+
+  /** Incrementally upsert fresh records for a source within a profile without deleting older cached history. */
+  mergeSource(result: SyncResult, profile?: string): void {
+    const prof = normalizeProfileId(profile ?? result.profile);
+    const fetchedAt = new Date(this.now()).toISOString();
+    const expiresAt = this.now() + this.ttlMs;
+    const insert = this.db.prepare(
+      "INSERT OR REPLACE INTO records (profile, id, source, category, payload, encrypted, fetched_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    );
+    const put = (category: RecordCategory, id: string, value: unknown) =>
+      insert.run(prof, id, result.source, category, this.encode(prof, result.source, category, id, value), this.encrypt ? 1 : 0, fetchedAt, expiresAt);
 
     const tx = this.db.transaction(() => {
       const r = result.records;
@@ -155,9 +219,9 @@ export class HealthCache {
       for (const x of r.notes) put("note", x.id, x);
       this.db
         .prepare(
-          "INSERT OR REPLACE INTO sync_state (source, last_sync_at, granted_scopes, warnings) VALUES (?, ?, ?, ?)",
+          "INSERT OR REPLACE INTO sync_state (profile, source, last_sync_at, granted_scopes, warnings) VALUES (?, ?, ?, ?, ?)",
         )
-        .run(result.source, fetchedAt, JSON.stringify(result.grantedScopes), JSON.stringify(result.warnings));
+        .run(prof, result.source, fetchedAt, JSON.stringify(result.grantedScopes), JSON.stringify(result.warnings));
     });
     tx();
   }
@@ -167,31 +231,35 @@ export class HealthCache {
     return this.db.prepare("DELETE FROM records WHERE expires_at <= ?").run(this.now()).changes;
   }
 
-  list<C extends RecordCategory>(category: C, source?: SourceId): CategoryMap[C][] {
+  list<C extends RecordCategory>(category: C, source?: SourceId, profile?: string): CategoryMap[C][] {
     this.prune();
+    const prof = normalizeProfileId(profile);
     const rows = (
       source
-        ? this.db.prepare("SELECT * FROM records WHERE category = ? AND source = ?").all(category, source)
-        : this.db.prepare("SELECT * FROM records WHERE category = ?").all(category)
-    ) as Array<{ source: string; category: string; id: string; payload: string; encrypted: number }>;
+        ? this.db.prepare("SELECT * FROM records WHERE profile = ? AND category = ? AND source = ?").all(prof, category, source)
+        : this.db.prepare("SELECT * FROM records WHERE profile = ? AND category = ?").all(prof, category)
+    ) as Array<{ profile: string; source: string; category: string; id: string; payload: string; encrypted: number }>;
     return rows.map((row) => this.decode(row) as CategoryMap[C]);
   }
 
-  getAll(): NormalizedRecords {
+  getAll(profile?: string): NormalizedRecords {
+    const prof = normalizeProfileId(profile);
     const out = emptyRecords();
-    const patients = this.list("patient");
+    const patients = this.list("patient", undefined, prof);
     out.patient = patients.find((p) => p.attribution.source === "epic-fhir") ?? patients[0];
-    out.allergies = this.list("allergy");
-    out.medications = this.list("medication");
-    out.conditions = this.list("condition");
-    out.immunizations = this.list("immunization");
-    out.vitals = this.list("vital");
-    out.notes = this.list("note");
+    out.allergies = this.list("allergy", undefined, prof);
+    out.medications = this.list("medication", undefined, prof);
+    out.conditions = this.list("condition", undefined, prof);
+    out.immunizations = this.list("immunization", undefined, prof);
+    out.vitals = this.list("vital", undefined, prof);
+    out.notes = this.list("note", undefined, prof);
     return out;
   }
 
-  syncStates(): SyncState[] {
-    const rows = this.db.prepare("SELECT * FROM sync_state ORDER BY source").all() as Array<{
+  syncStates(profile?: string): SyncState[] {
+    const prof = normalizeProfileId(profile);
+    const rows = this.db.prepare("SELECT * FROM sync_state WHERE profile = ? ORDER BY source").all(prof) as Array<{
+      profile: string;
       source: SourceId;
       last_sync_at: string;
       granted_scopes: string;
@@ -199,10 +267,19 @@ export class HealthCache {
     }>;
     return rows.map((r) => ({
       source: r.source,
+      profile: r.profile,
       lastSyncAt: r.last_sync_at,
       grantedScopes: JSON.parse(r.granted_scopes) as string[],
       warnings: JSON.parse(r.warnings) as string[],
     }));
+  }
+
+  /** List all profile ids present in sync_state or records (always includes "default" when present). */
+  listProfiles(): string[] {
+    const rows = this.db
+      .prepare("SELECT DISTINCT profile FROM sync_state UNION SELECT DISTINCT profile FROM records ORDER BY profile")
+      .all() as Array<{ profile: string }>;
+    return rows.map((r) => r.profile);
   }
 
   /** Raw row access for tests/auditing (verifies encryption at rest). */
@@ -210,10 +287,19 @@ export class HealthCache {
     return (this.db.prepare("SELECT payload FROM records").all() as Array<{ payload: string }>).map((r) => r.payload);
   }
 
-  clear(source?: SourceId): void {
-    if (source) {
-      this.db.prepare("DELETE FROM records WHERE source = ?").run(source);
-      this.db.prepare("DELETE FROM sync_state WHERE source = ?").run(source);
+  clear(source?: SourceId, profile?: string): void {
+    if (profile !== undefined) {
+      const prof = normalizeProfileId(profile);
+      if (source) {
+        this.db.prepare("DELETE FROM records WHERE profile = ? AND source = ?").run(prof, source);
+        this.db.prepare("DELETE FROM sync_state WHERE profile = ? AND source = ?").run(prof, source);
+      } else {
+        this.db.prepare("DELETE FROM records WHERE profile = ?").run(prof);
+        this.db.prepare("DELETE FROM sync_state WHERE profile = ?").run(prof);
+      }
+    } else if (source) {
+      this.db.prepare("DELETE FROM records WHERE profile = ? AND source = ?").run(DEFAULT_PROFILE_ID, source);
+      this.db.prepare("DELETE FROM sync_state WHERE profile = ? AND source = ?").run(DEFAULT_PROFILE_ID, source);
     } else {
       this.db.exec("DELETE FROM records; DELETE FROM sync_state;");
     }

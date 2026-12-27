@@ -200,6 +200,19 @@ export function renderDashboardHtml(mcpEndpointUrl: string): string {
   button.primary:hover { filter: brightness(1.08); background: var(--sage); }
   button:disabled { opacity: 0.55; cursor: wait; }
   .toast { font-size: 12px; color: var(--sage); font-weight: 600; }
+  .profile-switcher {
+    display: inline-flex; align-items: center; gap: 3px; padding: 3px;
+    border-radius: 999px; background: var(--surface-2); border: 1px solid var(--border);
+  }
+  .profile-btn {
+    padding: 5px 11px; border-radius: 999px; border: 1px solid transparent;
+    background: transparent; color: var(--muted); font-size: 12px; font-weight: 600;
+  }
+  .profile-btn:hover { color: var(--text); background: var(--surface); border-color: transparent; }
+  .profile-btn.active {
+    background: var(--sage); color: #ffffff; border-color: var(--sage);
+  }
+  .profile-btn.active:hover { background: var(--sage); color: #ffffff; }
 
   /* Segmented navigation */
   .tabs {
@@ -431,6 +444,7 @@ export function renderDashboardHtml(mcpEndpointUrl: string): string {
       </div>
     </div>
     <div class="controls">
+      <div class="profile-switcher hidden" id="profile-switcher" role="group" aria-label="Switch health profile"></div>
       <span class="pill" id="pill-google"><span class="dot"></span>Google Health</span>
       <span class="pill" id="pill-epic"><span class="dot"></span>Epic / LiveWell</span>
       <button class="primary" id="btn-live-sync">
@@ -452,6 +466,7 @@ export function renderDashboardHtml(mcpEndpointUrl: string): string {
   </nav>
 
   <section id="view-google">
+    <div id="profile-disconnected-banner" class="banner hidden"></div>
     <div class="live-header">
       <div class="live-title-group">
         <h2>Today's Vitals</h2>
@@ -684,7 +699,80 @@ export function renderDashboardHtml(mcpEndpointUrl: string): string {
 <script>
 (function () {
   let currentDays = 30;
+  let currentProfile = "default";
+  let profilesList = [];
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+  function profileQs(prefix) {
+    return currentProfile && currentProfile !== "default"
+      ? prefix + "profile=" + encodeURIComponent(currentProfile)
+      : "";
+  }
+
+  function updateDisconnectedBanner() {
+    const banner = document.getElementById("profile-disconnected-banner");
+    if (!banner) return;
+    const active = profilesList.find((p) => p.id === currentProfile);
+    if (active && !active.isDefault && !active.connected.googleHealth) {
+      banner.innerHTML =
+        "<strong>" + esc(active.label) + " profile is ready — Google Health not connected yet.</strong> " +
+        "Sign in and approve read-only Google Health access for this profile (<code>chartbridge-mcp auth google --profile " +
+        esc(active.id) + "</code>) to start viewing " + esc(active.label) + "'s vitals here.";
+      banner.classList.remove("hidden");
+    } else {
+      banner.classList.add("hidden");
+    }
+  }
+
+  function renderProfileSwitcher() {
+    const el = document.getElementById("profile-switcher");
+    if (!el) return;
+    if (!profilesList || profilesList.length <= 1) {
+      el.classList.add("hidden");
+      return;
+    }
+    el.classList.remove("hidden");
+    el.innerHTML = profilesList.map((p) =>
+      '<button type="button" class="profile-btn' + (p.id === currentProfile ? " active" : "") + '" data-profile-id="' + esc(p.id) + '">' +
+        esc(p.label) +
+      '</button>'
+    ).join("");
+    el.querySelectorAll(".profile-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const next = btn.dataset.profileId || "default";
+        if (next === currentProfile) return;
+        currentProfile = next;
+        try { localStorage.setItem("cb_profile", currentProfile); } catch {}
+        renderProfileSwitcher();
+        updateDisconnectedBanner();
+        const searchEl = document.getElementById("search-input");
+        if (searchEl) searchEl.value = "";
+        const searchOut = document.getElementById("search-results");
+        if (searchOut) searchOut.innerHTML = "Type at least 2 characters to search your encrypted health cache.";
+        Promise.all([loadLive("fresh"), loadOverview(), loadRecords()]);
+      });
+    });
+  }
+
+  async function loadProfiles() {
+    try {
+      const urlProfile = new URLSearchParams(location.search).get("profile");
+      const savedProfile = localStorage.getItem("cb_profile");
+      const desired = (urlProfile || savedProfile || "default").trim().toLowerCase();
+      const res = await fetch("/api/profiles");
+      if (res.ok) {
+        const data = await res.json();
+        profilesList = Array.isArray(data.profiles) ? data.profiles : [];
+        if (profilesList.some((p) => p.id === desired)) {
+          currentProfile = desired;
+        } else {
+          currentProfile = "default";
+        }
+        renderProfileSwitcher();
+        updateDisconnectedBanner();
+      }
+    } catch {}
+  }
 
   /* Theme toggle (Warm Linen Light default / Warm Charcoal Dark) */
   const themeBtn = document.getElementById("btn-theme");
@@ -844,7 +932,7 @@ export function renderDashboardHtml(mcpEndpointUrl: string): string {
 
   async function loadLive(mode) {
     const tz = new Date().getTimezoneOffset();
-    const qs = mode === "force" ? "&force=1" : mode === "fresh" ? "&fresh=1" : "";
+    const qs = (mode === "force" ? "&force=1" : mode === "fresh" ? "&fresh=1" : "") + profileQs("&");
     const res = await fetch("/api/live?tzOffsetMinutes=" + encodeURIComponent(tz) + qs);
     if (!res.ok) return;
     const d = await res.json();
@@ -901,7 +989,7 @@ export function renderDashboardHtml(mcpEndpointUrl: string): string {
   }
 
   async function loadOverview() {
-    const res = await fetch("/api/overview?days=" + currentDays);
+    const res = await fetch("/api/overview?days=" + currentDays + profileQs("&"));
     if (!res.ok) return;
     const data = await res.json();
     const grid = document.getElementById("google-grid");
@@ -927,7 +1015,7 @@ export function renderDashboardHtml(mcpEndpointUrl: string): string {
   }
 
   async function loadRecords() {
-    const res = await fetch("/api/records");
+    const res = await fetch("/api/records" + profileQs("?"));
     if (!res.ok) return;
     const data = await res.json();
     updatePills(data.syncStates);
@@ -1050,7 +1138,7 @@ export function renderDashboardHtml(mcpEndpointUrl: string): string {
       return;
     }
     searchTimer = setTimeout(async () => {
-      const res = await fetch("/api/search?q=" + encodeURIComponent(q));
+      const res = await fetch("/api/search?q=" + encodeURIComponent(q) + profileQs("&"));
       if (!res.ok) return;
       const data = await res.json();
       if (!data.items || data.items.length === 0) {
@@ -1086,7 +1174,7 @@ export function renderDashboardHtml(mcpEndpointUrl: string): string {
     syncBtn.disabled = true;
     status.textContent = "Full sync...";
     try {
-      const res = await fetch("/api/sync", { method: "POST" });
+      const res = await fetch("/api/sync" + profileQs("?"), { method: "POST" });
       const data = await res.json();
       if (!res.ok) {
         status.textContent = data.error || "Sync unavailable";
@@ -1204,7 +1292,7 @@ export function renderDashboardHtml(mcpEndpointUrl: string): string {
     const bucket = activeDetailType === "heart-rate" || activeDetailType === "steps"
       ? (activeDetailHours <= 2 ? 5 : activeDetailHours <= 24 ? 15 : activeDetailHours <= 168 ? 60 : 1440)
       : undefined;
-    const qs = "type=" + encodeURIComponent(activeDetailType) + "&hours=" + activeDetailHours + (bucket ? "&bucketMinutes=" + bucket : "");
+    const qs = "type=" + encodeURIComponent(activeDetailType) + "&hours=" + activeDetailHours + (bucket ? "&bucketMinutes=" + bucket : "") + profileQs("&");
     const res = await fetch("/api/detail?" + qs);
     if (!res.ok) {
       modalBody.innerHTML = '<div class="empty">Could not load detailed readings.</div>';
@@ -1248,7 +1336,7 @@ export function renderDashboardHtml(mcpEndpointUrl: string): string {
   });
 
   /* On-demand fresh load on open — zero wasteful background polling */
-  Promise.all([loadLive("fresh"), loadOverview(), loadRecords()]);
+  loadProfiles().then(() => Promise.all([loadLive("fresh"), loadOverview(), loadRecords()]));
 })();
 </script>
 </body>

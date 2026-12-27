@@ -39,6 +39,7 @@ const SCOPE_FOR_ROLLUP_TYPE: Record<RollupOnlyDataType, string> = {
 export interface GoogleHealthAdapterOptions {
   client: GoogleHealthClient;
   grantedScopes: string[];
+  profile?: string;
   lookbackDays?: number;
   dataTypes?: readonly VitalListDataType[];
   rollupDataTypes?: readonly RollupOnlyDataType[];
@@ -47,8 +48,11 @@ export interface GoogleHealthAdapterOptions {
 
 export class GoogleHealthAdapter implements HealthDataAdapter {
   readonly source = "google-health" as const;
+  readonly profile: string;
 
-  constructor(private readonly opts: GoogleHealthAdapterOptions) {}
+  constructor(private readonly opts: GoogleHealthAdapterOptions) {
+    this.profile = opts.profile ?? "default";
+  }
 
   async fetchAll(): Promise<SyncResult> {
     const now = this.opts.now?.() ?? new Date();
@@ -132,6 +136,6 @@ export class GoogleHealthAdapter implements HealthDataAdapter {
       }
     }
 
-    return { source: this.source, records, grantedScopes: [...granted], warnings };
+    return { source: this.source, profile: this.profile, records, grantedScopes: [...granted], warnings };
   }
 }

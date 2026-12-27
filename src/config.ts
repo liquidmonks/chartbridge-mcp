@@ -8,6 +8,8 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { z } from "zod";
 
+import { parseConfiguredProfiles, type ProfileDefinition } from "./profiles.js";
+
 const boolish = z
   .enum(["true", "false", "1", "0", "on", "off", "yes", "no"])
   .transform((v) => ["true", "1", "on", "yes"].includes(v));
@@ -34,6 +36,7 @@ const EnvSchema = z.object({
   CHARTBRIDGE_HTTP_AUTH_TOKEN: optionalString,
   CHARTBRIDGE_PUBLIC_HOST: optionalString,
   CHARTBRIDGE_AUTO_SYNC_SECONDS: z.coerce.number().int().min(0).max(86400).default(0),
+  CHARTBRIDGE_PROFILES: optionalString,
 
   EPIC_FHIR_BASE_URL: optionalUrl,
   EPIC_CLIENT_ID: optionalString,
@@ -66,6 +69,7 @@ export interface AppConfig {
   httpAuthToken: string | undefined;
   publicHost: string | undefined;
   autoSyncSeconds: number;
+  profiles: ProfileDefinition[];
   epic: EpicConfig | undefined;
   google: GoogleConfig | undefined;
 }
@@ -113,6 +117,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     httpAuthToken: e.CHARTBRIDGE_HTTP_AUTH_TOKEN,
     publicHost: e.CHARTBRIDGE_PUBLIC_HOST?.toLowerCase(),
     autoSyncSeconds: e.CHARTBRIDGE_AUTO_SYNC_SECONDS,
+    profiles: parseConfiguredProfiles(e.CHARTBRIDGE_PROFILES),
     epic,
     google,
   };

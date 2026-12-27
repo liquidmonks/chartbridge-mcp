@@ -9,6 +9,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { z } from "zod";
 import type { Logger } from "../logger.js";
+import { mergeProfiles, normalizeProfileId } from "../profiles.js";
 import { renderDashboardHtml, renderLoginHtml, renderPrivacyHtml, renderTermsHtml } from "../web/dashboard.js";
 import { allowedHostHeaders, allowedOrigins, assertBindHostAllowed, isAllowedHostHeader, isAllowedOrigin } from "./http-guard.js";
 import { safeErrorMessage } from "./sanitize.js";
@@ -31,9 +32,10 @@ export function createMcpServer(ctx: ToolContext, log?: Logger): McpServer {
       capabilities: { tools: {}, prompts: {} },
       instructions:
         "ChartBridge MCP exposes the user's own health records (Epic SMART on FHIR R4 / LiveWell and Google Health v4) " +
-        "from a local encrypted cache via read-only tools. Use these tools to summarize, clarify, explain, and help the user " +
-        "prepare questions for their clinician, always citing source attribution and dates. ChartBridge is not a medical device; " +
-        "never present output as a clinical diagnosis or substitute for a licensed healthcare professional.",
+        "from a local encrypted cache via read-only tools. Call `list_profiles` to discover available profiles (default/primary " +
+        "and any secondary profiles) and pass optional `profile` to query a specific person's records. Always cite source " +
+        "attribution and dates. ChartBridge is not a medical device; never present output as a clinical diagnosis or substitute " +
+        "for a licensed healthcare professional.",
     },
   );
 
@@ -179,6 +181,17 @@ export async function startStdio(ctx: ToolContext, log: Logger): Promise<McpServ
   return server;
 }
 
+export interface ProfileStatus {
+  id: string;
+  label: string;
+  isDefault: boolean;
+  connected: {
+    googleHealth: boolean;
+    epic: boolean;
+  };
+  lastSyncAt: string | null;
+}
+
 export interface HttpOptions {
   host: string;
   port: number;
@@ -194,10 +207,12 @@ export interface HttpOptions {
   /** Interval in seconds for background Google Health live sync (0 = disabled). */
   autoSyncSeconds?: number;
   maxBodyBytes?: number;
+  /** Optional profile status provider for GET /api/profiles. */
+  getProfiles?: () => Promise<ProfileStatus[]>;
   /** Optional fast live Google Health sync callback (POST /api/sync?mode=live). */
-  onLiveSync?: () => Promise<Array<{ source: string; ok: boolean; error?: string; counts?: Record<string, number>; warnings: string[] }>>;
+  onLiveSync?: (profile?: string) => Promise<Array<{ source: string; profile?: string; ok: boolean; error?: string; counts?: Record<string, number>; warnings: string[] }>>;
   /** Optional full sync callback triggered by POST /api/sync from the dashboard. */
-  onSync?: () => Promise<Array<{ source: string; ok: boolean; error?: string; counts?: Record<string, number>; warnings: string[] }>>;
+  onSync?: (profile?: string) => Promise<Array<{ source: string; profile?: string; ok: boolean; error?: string; counts?: Record<string, number>; warnings: string[] }>>;
 }
 
 function safeEqual(a: string, b: string): boolean {
@@ -376,6 +391,7 @@ export async function startHttp(ctx: ToolContext, log: Logger, opts: HttpOptions
 
     // Read-only dashboard APIs & manual sync (all require auth when authToken is set).
     if (
+      url.pathname === "/api/profiles" ||
       url.pathname === "/api/live" ||
       url.pathname === "/api/detail" ||
       url.pathname === "/api/overview" ||
@@ -389,6 +405,35 @@ export async function startHttp(ctx: ToolContext, log: Logger, opts: HttpOptions
       }
     }
 
+    if (url.pathname === "/api/profiles") {
+      if (req.method !== "GET") {
+        res.writeHead(405, { Allow: "GET", "Content-Type": "application/json" }).end(JSON.stringify({ error: "Method not allowed" }));
+        return;
+      }
+      const profiles: ProfileStatus[] = opts.getProfiles
+        ? await opts.getProfiles()
+        : mergeProfiles(ctx.profiles ?? [], ctx.reader.listProfiles?.() ?? []).map((p) => {
+            const states = ctx.reader.syncStates(p.id);
+            const googleSync = states.find((s) => s.source === "google-health");
+            const epicSync = states.find((s) => s.source === "epic-fhir");
+            return {
+              id: p.id,
+              label: p.label,
+              isDefault: p.isDefault,
+              connected: { googleHealth: Boolean(googleSync), epic: Boolean(epicSync) },
+              lastSyncAt: googleSync?.lastSyncAt ?? epicSync?.lastSyncAt ?? null,
+            };
+          });
+      res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ profiles }));
+      return;
+    }
+
+    const parseQueryProfile = (): string | undefined => {
+      const raw = url.searchParams.get("profile");
+      if (raw === null || raw === "") return undefined;
+      return normalizeProfileId(raw);
+    };
+
     if (url.pathname === "/api/detail") {
       if (req.method !== "GET") {
         res.writeHead(405, { Allow: "GET", "Content-Type": "application/json" }).end(JSON.stringify({ error: "Method not allowed" }));
@@ -399,7 +444,9 @@ export async function startHttp(ctx: ToolContext, log: Logger, opts: HttpOptions
       const rawBucket = url.searchParams.get("bucketMinutes");
       const bucketMinutes = rawBucket ? Number(rawBucket) : undefined;
       try {
+        const profile = parseQueryProfile();
         const result = runTool("query_vitals_range", ctx, {
+          profile,
           type,
           hoursBack: Number.isFinite(rawHours) ? Math.min(Math.max(rawHours, 0.5), 24 * 90) : 24,
           bucketMinutes: bucketMinutes && Number.isInteger(bucketMinutes) ? bucketMinutes : undefined,
@@ -417,22 +464,29 @@ export async function startHttp(ctx: ToolContext, log: Logger, opts: HttpOptions
         res.writeHead(405, { Allow: "GET", "Content-Type": "application/json" }).end(JSON.stringify({ error: "Method not allowed" }));
         return;
       }
+      let profile: string | undefined;
+      try {
+        profile = parseQueryProfile();
+      } catch (err) {
+        res.writeHead(400, { "Content-Type": "application/json" }).end(JSON.stringify({ error: safeErrorMessage(err) }));
+        return;
+      }
       const rawTz = Number(url.searchParams.get("tzOffsetMinutes") ?? "0");
       const tzOffset = Number.isFinite(rawTz) ? rawTz : 0;
       const wantFresh = url.searchParams.get("fresh") === "1";
       const force = url.searchParams.get("force") === "1";
       if ((wantFresh || force) && opts.onLiveSync) {
-        const googleSync = ctx.reader.syncStates().find((s) => s.source === "google-health");
+        const googleSync = ctx.reader.syncStates(profile).find((s) => s.source === "google-health");
         const ageMs = googleSync ? Date.now() - Date.parse(googleSync.lastSyncAt) : Infinity;
         if (force || ageMs > 45_000) {
           try {
-            await opts.onLiveSync();
+            await opts.onLiveSync(profile);
           } catch (err) {
-            log.warn("on-demand live sync failed", { error: safeErrorMessage(err) });
+            log.warn("on-demand live sync failed", { profile, error: safeErrorMessage(err) });
           }
         }
       }
-      const result = buildLiveVitalsSnapshot(ctx, tzOffset, opts.autoSyncSeconds ?? 0);
+      const result = buildLiveVitalsSnapshot(ctx, tzOffset, opts.autoSyncSeconds ?? 0, profile);
       res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(result));
       return;
     }
@@ -442,10 +496,15 @@ export async function startHttp(ctx: ToolContext, log: Logger, opts: HttpOptions
         res.writeHead(405, { Allow: "GET", "Content-Type": "application/json" }).end(JSON.stringify({ error: "Method not allowed" }));
         return;
       }
-      const rawDays = Number(url.searchParams.get("days") ?? "30");
-      const days = Number.isInteger(rawDays) && rawDays >= 1 && rawDays <= 365 ? rawDays : 30;
-      const result = runTool("get_google_health_overview", ctx, { days });
-      res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(result));
+      try {
+        const profile = parseQueryProfile();
+        const rawDays = Number(url.searchParams.get("days") ?? "30");
+        const days = Number.isInteger(rawDays) && rawDays >= 1 && rawDays <= 365 ? rawDays : 30;
+        const result = runTool("get_google_health_overview", ctx, { profile, days });
+        res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(result));
+      } catch (err) {
+        res.writeHead(400, { "Content-Type": "application/json" }).end(JSON.stringify({ error: safeErrorMessage(err) }));
+      }
       return;
     }
 
@@ -454,12 +513,18 @@ export async function startHttp(ctx: ToolContext, log: Logger, opts: HttpOptions
         res.writeHead(405, { Allow: "GET", "Content-Type": "application/json" }).end(JSON.stringify({ error: "Method not allowed" }));
         return;
       }
-      const payload = {
-        generatedAt: (ctx.now?.() ?? new Date()).toISOString(),
-        records: ctx.reader.getAll(),
-        syncStates: ctx.reader.syncStates(),
-      };
-      res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(payload));
+      try {
+        const profile = parseQueryProfile();
+        const payload = {
+          generatedAt: (ctx.now?.() ?? new Date()).toISOString(),
+          profile: normalizeProfileId(profile),
+          records: ctx.reader.getAll(profile),
+          syncStates: ctx.reader.syncStates(profile),
+        };
+        res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(payload));
+      } catch (err) {
+        res.writeHead(400, { "Content-Type": "application/json" }).end(JSON.stringify({ error: safeErrorMessage(err) }));
+      }
       return;
     }
 
@@ -473,14 +538,26 @@ export async function startHttp(ctx: ToolContext, log: Logger, opts: HttpOptions
         res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ count: 0, items: [] }));
         return;
       }
-      const result = runTool("search_health_records", ctx, { query: q.slice(0, 200), limit: 30 });
-      res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(result));
+      try {
+        const profile = parseQueryProfile();
+        const result = runTool("search_health_records", ctx, { profile, query: q.slice(0, 200), limit: 30 });
+        res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(result));
+      } catch (err) {
+        res.writeHead(400, { "Content-Type": "application/json" }).end(JSON.stringify({ error: safeErrorMessage(err) }));
+      }
       return;
     }
 
     if (url.pathname === "/api/sync") {
       if (req.method !== "POST") {
         res.writeHead(405, { Allow: "POST", "Content-Type": "application/json" }).end(JSON.stringify({ error: "Method not allowed" }));
+        return;
+      }
+      let profile: string | undefined;
+      try {
+        profile = parseQueryProfile();
+      } catch (err) {
+        res.writeHead(400, { "Content-Type": "application/json" }).end(JSON.stringify({ error: safeErrorMessage(err) }));
         return;
       }
       const liveMode = url.searchParams.get("mode") === "live";
@@ -490,10 +567,10 @@ export async function startHttp(ctx: ToolContext, log: Logger, opts: HttpOptions
         return;
       }
       try {
-        const summaries = await runner();
-        res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ summaries, mode: liveMode ? "live" : "full" }));
+        const summaries = await runner(profile);
+        res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ summaries, mode: liveMode ? "live" : "full", profile: profile ?? "all" }));
       } catch (err) {
-        log.warn("dashboard sync failed", { error: safeErrorMessage(err) });
+        log.warn("dashboard sync failed", { profile, error: safeErrorMessage(err) });
         res.writeHead(500, { "Content-Type": "application/json" }).end(JSON.stringify({ error: "Sync failed" }));
       }
       return;
@@ -538,13 +615,22 @@ export async function startHttp(ctx: ToolContext, log: Logger, opts: HttpOptions
       (body as { method?: unknown }).method === "tools/call" &&
       ((body as { params?: { name?: unknown } }).params?.name === "get_live_vitals")
     ) {
-      const googleSync = ctx.reader.syncStates().find((s) => s.source === "google-health");
+      const rawArgProfile = (body as { params?: { arguments?: { profile?: unknown } } }).params?.arguments?.profile;
+      let reqProfile: string | undefined;
+      if (typeof rawArgProfile === "string") {
+        try {
+          reqProfile = normalizeProfileId(rawArgProfile);
+        } catch {
+          reqProfile = undefined;
+        }
+      }
+      const googleSync = ctx.reader.syncStates(reqProfile).find((s) => s.source === "google-health");
       const ageMs = googleSync ? Date.now() - Date.parse(googleSync.lastSyncAt) : Infinity;
       if (ageMs > 60_000) {
         try {
-          await opts.onLiveSync();
+          await opts.onLiveSync(reqProfile);
         } catch (err) {
-          log.warn("mcp on-demand live sync failed", { error: safeErrorMessage(err) });
+          log.warn("mcp on-demand live sync failed", { profile: reqProfile, error: safeErrorMessage(err) });
         }
       }
     }
