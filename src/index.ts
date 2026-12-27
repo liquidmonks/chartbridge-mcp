@@ -285,6 +285,7 @@ async function main(argv: string[]): Promise<void> {
           extraAllowedHosts,
           extraAllowedOrigins,
           authToken: config.httpAuthToken,
+          webGoogleAuth: config.webGoogleAuth,
           publicBaseUrl: config.publicHost ? `https://${config.publicHost}` : undefined,
           autoSyncSeconds: config.google ? config.autoSyncSeconds : 0,
           getProfiles,

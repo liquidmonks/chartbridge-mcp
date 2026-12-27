@@ -8,9 +8,27 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { z } from "zod";
+import type { FetchLike } from "../auth/oauth.js";
+import {
+  OAUTH_TX_COOKIE,
+  beginWebGoogleSignIn,
+  buildSessionCookieHeader,
+  clearOAuthTxCookieHeader,
+  clearSessionCookieHeader,
+  completeWebGoogleSignIn,
+  createEmailSessionCookieValue,
+  verifyEmailSessionCookieValue,
+  type WebGoogleAuthConfig,
+} from "../auth/web-auth.js";
 import type { Logger } from "../logger.js";
 import { mergeProfiles, normalizeProfileId } from "../profiles.js";
-import { renderDashboardHtml, renderLoginHtml, renderPrivacyHtml, renderTermsHtml } from "../web/dashboard.js";
+import {
+  renderAuthErrorHtml,
+  renderDashboardHtml,
+  renderLoginHtml,
+  renderPrivacyHtml,
+  renderTermsHtml,
+} from "../web/dashboard.js";
 import { allowedHostHeaders, allowedOrigins, assertBindHostAllowed, isAllowedHostHeader, isAllowedOrigin } from "./http-guard.js";
 import { safeErrorMessage } from "./sanitize.js";
 import { TOOL_METADATA, TOOL_NAMES, buildLiveVitalsSnapshot, inputSchemas, runTool, type ToolContext } from "./tools.js";
@@ -202,6 +220,10 @@ export interface HttpOptions {
   extraAllowedOrigins?: string[];
   /** Optional shared secret enabling Bearer, capability-URL, and session-cookie auth. */
   authToken?: string;
+  /** Optional Google Sign-In (OIDC + PKCE + email allowlist) for the web dashboard. */
+  webGoogleAuth?: WebGoogleAuthConfig;
+  /** Optional custom fetch implementation for Google Sign-In token exchange (tests). */
+  webAuthFetch?: FetchLike;
   /** Optional public HTTPS base URL displayed in the dashboard when reverse-proxied. */
   publicBaseUrl?: string;
   /** Interval in seconds for background Google Health live sync (0 = disabled). */
@@ -237,16 +259,29 @@ function parseCookies(header: string | undefined): Record<string, string> {
   return out;
 }
 
-function isAuthorizedRequest(req: IncomingMessage, authToken: string | undefined, pathToken?: string): boolean {
-  if (!authToken) return true;
-  if (pathToken && safeEqual(pathToken, authToken)) return true;
-  const auth = req.headers.authorization;
-  if (typeof auth === "string" && auth.startsWith("Bearer ")) {
-    if (safeEqual(auth.slice(7).trim(), authToken)) return true;
+function isAuthorizedRequest(
+  req: IncomingMessage,
+  authToken: string | undefined,
+  webGoogleAuth: WebGoogleAuthConfig | undefined,
+  pathToken?: string,
+): boolean {
+  if (!authToken && !webGoogleAuth) return true;
+  if (authToken) {
+    if (pathToken && safeEqual(pathToken, authToken)) return true;
+    const auth = req.headers.authorization;
+    if (typeof auth === "string" && auth.startsWith("Bearer ")) {
+      if (safeEqual(auth.slice(7).trim(), authToken)) return true;
+    }
   }
   const cookies = parseCookies(req.headers.cookie);
   const sess = cookies.cb_session;
-  if (sess && safeEqual(sess, sessionCookieValue(authToken))) return true;
+  if (sess) {
+    if (authToken && safeEqual(sess, sessionCookieValue(authToken))) return true;
+    if (webGoogleAuth) {
+      const signingSecret = authToken ?? webGoogleAuth.clientSecret;
+      if (verifyEmailSessionCookieValue(signingSecret, sess, webGoogleAuth.allowedEmails)) return true;
+    }
+  }
   return false;
 }
 
@@ -329,14 +364,85 @@ export async function startHttp(ctx: ToolContext, log: Logger, opts: HttpOptions
       return;
     }
 
-    // Session login / logout endpoints when CHARTBRIDGE_HTTP_AUTH_TOKEN is configured.
+    const webGoogleAuth = opts.webGoogleAuth;
+    const authEnabled = Boolean(authToken || webGoogleAuth);
+    const isHttps = req.headers["x-forwarded-proto"] === "https" || Boolean(opts.publicBaseUrl?.startsWith("https://"));
+    const webCallbackUri =
+      webGoogleAuth?.redirectUri ?? `${opts.publicBaseUrl ?? `http://${opts.host}:${port}`}/auth/google/callback`;
+
+    // Google Sign-In for the web dashboard (OIDC Authorization Code + PKCE + email allowlist).
+    if (url.pathname === "/auth/google") {
+      if (req.method !== "GET") {
+        res.writeHead(405, { Allow: "GET", "Content-Type": "application/json" }).end(JSON.stringify({ error: "Method not allowed" }));
+        return;
+      }
+      if (!webGoogleAuth) {
+        res
+          .writeHead(404, { "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": DASHBOARD_CSP })
+          .end(renderAuthErrorHtml("Google Sign-In is not configured on this instance."));
+        return;
+      }
+      const signingSecret = authToken ?? webGoogleAuth.clientSecret;
+      const { authorizeUrl, txCookieHeader } = beginWebGoogleSignIn(webGoogleAuth, webCallbackUri, signingSecret, isHttps);
+      res.writeHead(302, { Location: authorizeUrl, "Set-Cookie": txCookieHeader }).end();
+      return;
+    }
+
+    if (url.pathname === "/auth/google/callback") {
+      if (req.method !== "GET") {
+        res.writeHead(405, { Allow: "GET", "Content-Type": "application/json" }).end(JSON.stringify({ error: "Method not allowed" }));
+        return;
+      }
+      if (!webGoogleAuth) {
+        res
+          .writeHead(404, { "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": DASHBOARD_CSP })
+          .end(renderAuthErrorHtml("Google Sign-In is not configured on this instance."));
+        return;
+      }
+      const signingSecret = authToken ?? webGoogleAuth.clientSecret;
+      const cookies = parseCookies(req.headers.cookie);
+      const outcome = await completeWebGoogleSignIn({
+        cfg: webGoogleAuth,
+        redirectUri: webCallbackUri,
+        signingSecret,
+        txCookieValue: cookies[OAUTH_TX_COOKIE],
+        code: url.searchParams.get("code"),
+        state: url.searchParams.get("state"),
+        error: url.searchParams.get("error"),
+        fetchImpl: opts.webAuthFetch,
+      });
+      if (!outcome.ok) {
+        log.warn("web google sign-in rejected", { status: outcome.status });
+        res
+          .writeHead(outcome.status, {
+            "Content-Type": "text/html; charset=utf-8",
+            "Content-Security-Policy": DASHBOARD_CSP,
+            "Set-Cookie": clearOAuthTxCookieHeader(isHttps),
+          })
+          .end(renderAuthErrorHtml(outcome.reason));
+        return;
+      }
+      const sessionVal = createEmailSessionCookieValue(signingSecret, outcome.email);
+      log.info("web google sign-in succeeded");
+      res
+        .writeHead(302, {
+          Location: "/",
+          "Set-Cookie": [clearOAuthTxCookieHeader(isHttps), buildSessionCookieHeader(sessionVal, isHttps)],
+        })
+        .end();
+      return;
+    }
+
+    // Session login / logout endpoints when CHARTBRIDGE_HTTP_AUTH_TOKEN or webGoogleAuth is configured.
     if (url.pathname === "/api/login") {
       if (req.method !== "POST") {
         res.writeHead(405, { Allow: "POST", "Content-Type": "application/json" }).end(JSON.stringify({ error: "Method not allowed" }));
         return;
       }
       if (!authToken) {
-        res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ ok: true }));
+        res.writeHead(webGoogleAuth ? 403 : 200, { "Content-Type": "application/json" }).end(
+          JSON.stringify(webGoogleAuth ? { error: "Use Sign in with Google" } : { ok: true }),
+        );
         return;
       }
       let body: unknown;
@@ -353,8 +459,7 @@ export async function startHttp(ctx: ToolContext, log: Logger, opts: HttpOptions
         res.writeHead(401, { "Content-Type": "application/json" }).end(JSON.stringify({ error: "Unauthorized" }));
         return;
       }
-      const isHttps = req.headers["x-forwarded-proto"] === "https" || Boolean(opts.publicBaseUrl?.startsWith("https://"));
-      const cookie = `cb_session=${sessionCookieValue(authToken)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=2592000${isHttps ? "; Secure" : ""}`;
+      const cookie = buildSessionCookieHeader(sessionCookieValue(authToken), isHttps);
       res.writeHead(200, { "Content-Type": "application/json", "Set-Cookie": cookie }).end(JSON.stringify({ ok: true }));
       return;
     }
@@ -365,31 +470,34 @@ export async function startHttp(ctx: ToolContext, log: Logger, opts: HttpOptions
         return;
       }
       res
-        .writeHead(200, { "Content-Type": "application/json", "Set-Cookie": "cb_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0" })
+        .writeHead(200, {
+          "Content-Type": "application/json",
+          "Set-Cookie": [clearSessionCookieHeader(isHttps), clearOAuthTxCookieHeader(isHttps)],
+        })
         .end(JSON.stringify({ ok: true }));
       return;
     }
 
-    // Web browser dashboard (shows sign-in gate when authToken is set and request is unauthenticated).
+    // Web browser dashboard (shows sign-in gate when auth is enabled and request is unauthenticated).
     if (url.pathname === "/" || url.pathname === "/index.html") {
       if (req.method !== "GET") {
         res.writeHead(405, { Allow: "GET", "Content-Type": "application/json" }).end(JSON.stringify({ error: "Method not allowed" }));
         return;
       }
-      if (!isAuthorizedRequest(req, authToken)) {
+      if (!isAuthorizedRequest(req, authToken, webGoogleAuth)) {
         res
           .writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": DASHBOARD_CSP })
-          .end(renderLoginHtml());
+          .end(renderLoginHtml({ googleSignInEnabled: Boolean(webGoogleAuth), tokenLoginEnabled: Boolean(authToken) }));
         return;
       }
       const mcpUrl = `${opts.publicBaseUrl ?? `http://${opts.host}:${port}`}/mcp`;
       res
         .writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": DASHBOARD_CSP })
-        .end(renderDashboardHtml(mcpUrl));
+        .end(renderDashboardHtml(mcpUrl, { showSignOut: authEnabled }));
       return;
     }
 
-    // Read-only dashboard APIs & manual sync (all require auth when authToken is set).
+    // Read-only dashboard APIs & manual sync (all require auth when auth is enabled).
     if (
       url.pathname === "/api/profiles" ||
       url.pathname === "/api/live" ||
@@ -399,7 +507,7 @@ export async function startHttp(ctx: ToolContext, log: Logger, opts: HttpOptions
       url.pathname === "/api/search" ||
       url.pathname === "/api/sync"
     ) {
-      if (!isAuthorizedRequest(req, authToken)) {
+      if (!isAuthorizedRequest(req, authToken, webGoogleAuth)) {
         res.writeHead(401, { "Content-Type": "application/json" }).end(JSON.stringify({ error: "Unauthorized" }));
         return;
       }
@@ -583,7 +691,7 @@ export async function startHttp(ctx: ToolContext, log: Logger, opts: HttpOptions
       res.writeHead(404, { "Content-Type": "application/json" }).end(JSON.stringify({ error: "Not found" }));
       return;
     }
-    if (!isAuthorizedRequest(req, authToken, pathToken)) {
+    if (!isAuthorizedRequest(req, authToken, webGoogleAuth, pathToken)) {
       res.writeHead(401, { "Content-Type": "application/json" }).end(
         JSON.stringify({ jsonrpc: "2.0", error: { code: -32001, message: "Unauthorized" }, id: null }),
       );

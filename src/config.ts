@@ -8,6 +8,7 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { z } from "zod";
 
+import { parseAllowedEmails, type WebGoogleAuthConfig } from "./auth/web-auth.js";
 import { parseConfiguredProfiles, type ProfileDefinition } from "./profiles.js";
 
 const boolish = z
@@ -38,6 +39,7 @@ const EnvSchema = z.object({
   CHARTBRIDGE_PUBLIC_HOST: optionalString,
   CHARTBRIDGE_AUTO_SYNC_SECONDS: z.coerce.number().int().min(0).max(86400).default(0),
   CHARTBRIDGE_PROFILES: optionalString,
+  CHARTBRIDGE_WEB_ALLOWED_EMAILS: optionalString,
 
   EPIC_FHIR_BASE_URL: optionalUrl,
   EPIC_CLIENT_ID: optionalString,
@@ -46,6 +48,10 @@ const EnvSchema = z.object({
   GOOGLE_CLIENT_ID: optionalString,
   GOOGLE_CLIENT_SECRET: optionalString,
   GOOGLE_REDIRECT_URI: optionalUrl.default("http://127.0.0.1:4124/callback"),
+
+  GOOGLE_WEB_CLIENT_ID: optionalString,
+  GOOGLE_WEB_CLIENT_SECRET: optionalString,
+  GOOGLE_WEB_REDIRECT_URI: optionalUrl,
 });
 
 export interface EpicConfig {
@@ -76,6 +82,7 @@ export interface AppConfig {
   profiles: ProfileDefinition[];
   epic: EpicConfig | undefined;
   google: GoogleConfig | undefined;
+  webGoogleAuth: WebGoogleAuthConfig | undefined;
 }
 
 export function defaultDataDir(): string {
@@ -112,6 +119,17 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     ? { clientId: e.GOOGLE_CLIENT_ID, clientSecret: e.GOOGLE_CLIENT_SECRET, redirectUri: e.GOOGLE_REDIRECT_URI! }
     : undefined;
 
+  const allowedEmails = parseAllowedEmails(e.CHARTBRIDGE_WEB_ALLOWED_EMAILS);
+  const webGoogleAuth =
+    e.GOOGLE_WEB_CLIENT_ID && e.GOOGLE_WEB_CLIENT_SECRET && allowedEmails.length > 0
+      ? {
+          clientId: e.GOOGLE_WEB_CLIENT_ID,
+          clientSecret: e.GOOGLE_WEB_CLIENT_SECRET,
+          allowedEmails,
+          redirectUri: e.GOOGLE_WEB_REDIRECT_URI,
+        }
+      : undefined;
+
   return {
     dataDir: e.CHARTBRIDGE_DATA_DIR ? resolve(e.CHARTBRIDGE_DATA_DIR) : defaultDataDir(),
     vaultKeyPassphrase: e.CHARTBRIDGE_VAULT_KEY,
@@ -125,5 +143,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     profiles: parseConfiguredProfiles(e.CHARTBRIDGE_PROFILES),
     epic,
     google,
+    webGoogleAuth,
   };
 }

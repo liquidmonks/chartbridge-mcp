@@ -6,7 +6,53 @@
  * zero SaaS blue/navy), on-demand live refresh, and a built-in plain-English Tutorial.
  */
 
-export function renderLoginHtml(): string {
+export interface LoginRenderOptions {
+  googleSignInEnabled?: boolean;
+  tokenLoginEnabled?: boolean;
+}
+
+export interface DashboardRenderOptions {
+  showSignOut?: boolean;
+}
+
+const escapeHtml = (s: string) =>
+  s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] ?? c);
+
+export function renderLoginHtml(opts: LoginRenderOptions = {}): string {
+  const googleEnabled = Boolean(opts.googleSignInEnabled);
+  const tokenEnabled = opts.tokenLoginEnabled ?? true;
+
+  const googleBtnHtml = googleEnabled
+    ? `<a class="google-btn" href="/auth/google">
+        <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+          <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"/>
+          <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24z"/>
+          <path fill="#FBBC05" d="M5.27 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.98-3.09z"/>
+          <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"/>
+        </svg>
+        Sign in with Google
+      </a>`
+    : "";
+
+  const tokenFormInner = `<form id="login-form">
+      <input type="password" id="token" placeholder="Paste access token" autocomplete="current-password" required />
+      <button type="submit">Unlock Health Hub</button>
+      <div class="err" id="err"></div>
+    </form>`;
+
+  const tokenSectionHtml = tokenEnabled
+    ? googleEnabled
+      ? `<details class="token-fallback">
+          <summary>Or unlock with private access token</summary>
+          <div class="token-fallback-body">${tokenFormInner}</div>
+        </details>`
+      : tokenFormInner
+    : "";
+
+  const subtitle = googleEnabled
+    ? "Sign in with an authorized Google account to open your encrypted Google Health &amp; LiveWell dashboard."
+    : "Enter your private access token to unlock your encrypted Google Health &amp; LiveWell dashboard.";
+
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -38,6 +84,22 @@ export function renderLoginHtml(): string {
   .logo img { width: 100%; height: 100%; object-fit: cover; display: block; }
   h1 { margin: 0 0 6px; font-size: 22px; font-weight: 700; letter-spacing: -0.02em; color: #1c1917; }
   p { margin: 0 0 22px; font-size: 13.5px; color: #78716c; line-height: 1.5; }
+  .google-btn {
+    width: 100%; padding: 12px 16px; border-radius: 12px; border: 1px solid #d6cec2;
+    background: #ffffff; color: #1c1917; text-decoration: none;
+    font-weight: 700; font-size: 14px; display: inline-flex; align-items: center; justify-content: center; gap: 10px;
+    transition: background 0.15s, border-color 0.15s, transform 0.1s;
+    box-shadow: 0 2px 6px rgba(28, 25, 23, 0.05);
+  }
+  .google-btn:hover { background: #faf8f5; border-color: #1f7a5c; }
+  .google-btn:active { transform: scale(0.99); }
+  .token-fallback { margin-top: 18px; border-top: 1px solid #ece5db; padding-top: 14px; }
+  .token-fallback summary {
+    cursor: pointer; font-size: 12.5px; color: #78716c; font-weight: 600; list-style: none; text-align: center;
+  }
+  .token-fallback summary::-webkit-details-marker { display: none; }
+  .token-fallback summary:hover { color: #1f7a5c; }
+  .token-fallback-body { margin-top: 14px; }
   input {
     width: 100%; padding: 12px 14px; border-radius: 12px; font-size: 14px;
     border: 1px solid #d6cec2; background: #faf8f5; color: #1c1917;
@@ -58,37 +120,80 @@ export function renderLoginHtml(): string {
 </style>
 </head>
 <body>
-  <form class="card" id="login-form">
+  <main class="card">
     <div class="logo">
       <img src="/icon.png" alt="ChartBridge" width="48" height="48" />
     </div>
     <h1>ChartBridge</h1>
-    <p>Enter your private access token to unlock your encrypted Google Health &amp; LiveWell dashboard.</p>
-    <input type="password" id="token" placeholder="Paste access token" autocomplete="current-password" required />
-    <button type="submit">Unlock Health Hub</button>
-    <div class="err" id="err"></div>
+    <p>${subtitle}</p>
+    ${googleBtnHtml}
+    ${tokenSectionHtml}
     <div class="legal">
       <a href="/privacy">Privacy Policy</a>
       <span>&middot;</span>
       <a href="/terms">Terms of Use</a>
     </div>
-  </form>
+  </main>
 <script>
-document.getElementById("login-form").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const err = document.getElementById("err");
-  err.textContent = "";
-  const token = document.getElementById("token").value.trim();
-  const res = await fetch("/api/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token }) });
-  if (res.ok) { location.reload(); } else { err.textContent = "Invalid access token. Please try again."; }
-});
+const loginForm = document.getElementById("login-form");
+if (loginForm) {
+  loginForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const err = document.getElementById("err");
+    err.textContent = "";
+    const token = document.getElementById("token").value.trim();
+    const res = await fetch("/api/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token }) });
+    if (res.ok) { location.reload(); } else { err.textContent = "Invalid access token. Please try again."; }
+  });
+}
 </script>
 </body>
 </html>`;
 }
 
-export function renderDashboardHtml(mcpEndpointUrl: string): string {
+export function renderAuthErrorHtml(message: string): string {
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<link rel="icon" type="image/png" href="/icon.png" />
+<title>Sign-In Not Permitted — ChartBridge</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif;
+    color: #1c1917; background: #f7f4ef;
+  }
+  .card {
+    width: 100%; max-width: 420px; padding: 32px 28px; border-radius: 22px;
+    background: #ffffff; border: 1px solid #e7e0d6; box-shadow: 0 20px 50px rgba(28, 25, 23, 0.08);
+  }
+  h1 { margin: 0 0 10px; font-size: 20px; font-weight: 700; color: #d94848; }
+  p { margin: 0 0 20px; font-size: 14px; color: #57534e; line-height: 1.5; }
+  a.btn {
+    display: inline-block; padding: 10px 16px; border-radius: 12px; background: #1f7a5c;
+    color: #ffffff; text-decoration: none; font-weight: 700; font-size: 13.5px;
+  }
+  a.btn:hover { background: #19644b; }
+</style>
+</head>
+<body>
+  <main class="card">
+    <h1>Sign-In Unavailable</h1>
+    <p>${escapeHtml(message)}</p>
+    <a class="btn" href="/">Back to Sign In</a>
+  </main>
+</body>
+</html>`;
+}
+
+export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRenderOptions = {}): string {
   const safeEndpoint = mcpEndpointUrl.replace(/[<>&"']/g, "");
+  const signOutBtnHtml = opts.showSignOut
+    ? '<button id="btn-logout" title="Sign out of this browser">Sign Out</button>'
+    : "";
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -453,6 +558,7 @@ export function renderDashboardHtml(mcpEndpointUrl: string): string {
       </button>
       <button id="btn-sync">Full Sync</button>
       <button id="btn-theme" title="Switch light or dark theme">Dark Mode</button>
+      ${signOutBtnHtml}
       <span class="toast" id="sync-status"></span>
     </div>
   </header>
@@ -793,6 +899,18 @@ export function renderDashboardHtml(mcpEndpointUrl: string): string {
     const isDark = document.documentElement.getAttribute("data-theme") === "dark";
     applyTheme(isDark ? "light" : "dark");
   });
+
+  const logoutBtn = document.getElementById("btn-logout");
+  if (logoutBtn) {
+    logoutBtn.addEventListener("click", async () => {
+      logoutBtn.disabled = true;
+      try {
+        await fetch("/api/logout", { method: "POST" });
+      } finally {
+        location.href = "/";
+      }
+    });
+  }
 
   const COLOR_BY_TYPE = {
     "heart-rate": "#d94848",
@@ -1423,7 +1541,7 @@ function renderLegalPage(title: string, subtitle: string, bodyHtml: string, acti
 export function renderPrivacyHtml(): string {
   return renderLegalPage(
     "Privacy Policy",
-    "Last updated: December 21, 2026 · ChartBridge MCP by Liquid Monks",
+    "Last updated: December 27, 2026 · ChartBridge MCP by Liquid Monks",
     `
     <h2>1. Local-First &amp; Private-Instance Architecture</h2>
     <p>ChartBridge MCP is a personal, read-only health data bridge operated on your own machine or private server. Liquid Monks does not operate a multi-tenant cloud service, does not collect telemetry, and never sells, rents, or shares your health records with third parties or advertisers.</p>
@@ -1433,11 +1551,12 @@ export function renderPrivacyHtml(): string {
     <ul>
       <li><strong>Epic SMART on FHIR R4 / MyChart (e.g., LiveWell):</strong> patient demographics, allergies, medications, conditions, immunizations, lab/vital observations, and clinical visit notes.</li>
       <li><strong>Google Health API v4:</strong> activity, heart rate, resting heart rate, sleep stages, SpO2, weight, and workout metrics.</li>
+      <li><strong>Optional Dashboard Sign-In with Google (OpenID Connect):</strong> when enabled on your private instance, ChartBridge requests only basic identity scopes (<code>openid email profile</code>) to verify that your Google account email matches your instance's allowlist and issue a signed, <code>HttpOnly</code> browser session cookie.</li>
     </ul>
     <p>ChartBridge is strictly <strong>read-only</strong> and never modifies, writes, or deletes data in your Epic/MyChart or Google Health accounts.</p>
 
     <h2>3. Storage &amp; Encryption</h2>
-    <p>OAuth tokens and cached health records are stored solely in your private instance's local SQLite cache and encrypted token store, sealed at rest with <strong>AES-256-GCM</strong>. Access to the dashboard and MCP endpoint is gated by your private access token.</p>
+    <p>OAuth tokens and cached health records are stored solely in your private instance's local SQLite cache and encrypted token store, sealed at rest with <strong>AES-256-GCM</strong>. Access to the web dashboard and MCP endpoint is gated by your private access token and/or your allowlisted Google Sign-In session.</p>
 
     <h2>4. AI Client Access</h2>
     <p>Your records are exposed only to AI assistants that you explicitly connect using your private MCP endpoint and access token.</p>
