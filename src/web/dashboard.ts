@@ -522,6 +522,8 @@ export function renderDashboardHtml(mcpEndpointUrl: string): string {
         <button class="range-btn" data-days="7">7d</button>
         <button class="range-btn active" data-days="30">30d</button>
         <button class="range-btn" data-days="90">90d</button>
+        <button class="range-btn" data-days="365">1y</button>
+        <button class="range-btn" data-days="3650">All</button>
       </div>
     </div>
     <div id="google-grid" class="grid"></div>

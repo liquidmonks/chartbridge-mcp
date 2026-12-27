@@ -287,4 +287,46 @@ describe("multi-profile sync, MCP tools, and HTTP API", () => {
       cache.close();
     }
   });
+
+  it("retains encrypted history indefinitely when ttlHours is 0 and merges Google Health syncs", async () => {
+    let nowMs = Date.parse("2025-12-01T12:00:00.000Z");
+    const cache = new HealthCache({ path: ":memory:", key: TEST_KEY, ttlHours: 0, now: () => nowMs });
+    const log = createLogger("error");
+    const oldVital = makeVital("old-hr-2025", "heart-rate", 64, "beats/min", "2025-12-01T10:00:00.000Z");
+    const newVital = makeVital("new-hr-2026", "heart-rate", 71, "beats/min", "2026-12-27T10:00:00.000Z");
+
+    cache.mergeSource(
+      { source: "google-health", profile: "default", records: { ...emptyRecords(), vitals: [oldVital] }, grantedScopes: [], warnings: [] },
+      "default",
+    );
+
+    // Advance clock > 1 year and run a fresh syncAll — old data must survive and remain queryable.
+    nowMs = Date.parse("2026-12-27T12:00:00.000Z");
+    await syncAll(
+      [
+        {
+          source: "google-health",
+          profile: "default",
+          fetchAll: async () => ({
+            source: "google-health",
+            profile: "default",
+            records: { ...emptyRecords(), vitals: [newVital] },
+            grantedScopes: [],
+            warnings: [],
+          }),
+        },
+      ],
+      cache,
+      log,
+      { retainGoogleHistory: true },
+    );
+
+    expect(cache.prune()).toBe(0);
+    expect(cache.getAll().vitals.map((v) => v.id).sort()).toEqual(["new-hr-2026", "old-hr-2025"]);
+
+    const ctx: ToolContext = { reader: cache, now: () => new Date(nowMs) };
+    const overview = runTool("get_google_health_overview", ctx, { days: 400 }) as { totalDataPoints: number };
+    expect(overview.totalDataPoints).toBe(2);
+    cache.close();
+  });
 });

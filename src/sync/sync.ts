@@ -85,13 +85,28 @@ export async function buildAdapters(
   return adapters;
 }
 
-export async function syncAll(adapters: HealthDataAdapter[], cache: HealthCache, log: Logger): Promise<SyncSummary[]> {
+export interface SyncAllOptions {
+  /** Keep older Google Health history in SQLite instead of wiping rows older than the sync window (default true). */
+  retainGoogleHistory?: boolean;
+}
+
+export async function syncAll(
+  adapters: HealthDataAdapter[],
+  cache: HealthCache,
+  log: Logger,
+  opts: SyncAllOptions = {},
+): Promise<SyncSummary[]> {
+  const retainGoogleHistory = opts.retainGoogleHistory ?? true;
   const out: SyncSummary[] = [];
   for (const adapter of adapters) {
     const profile = normalizeProfileId(adapter.profile);
     try {
       const result = await adapter.fetchAll();
-      cache.replaceSource(result, profile);
+      if (retainGoogleHistory && adapter.source === "google-health") {
+        cache.mergeSource(result, profile);
+      } else {
+        cache.replaceSource(result, profile);
+      }
       const r = result.records;
       const counts = {
         patient: r.patient ? 1 : 0,

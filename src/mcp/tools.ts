@@ -132,7 +132,7 @@ export const inputSchemas = {
   list_recent_vitals: {
     profile: profileParam,
     type: z.enum(VITAL_TYPES).optional().describe("Vital type filter (default: all types)."),
-    days: z.number().int().min(1).max(365).optional().describe("Lookback window in days (default 30)."),
+    days: z.number().int().min(1).max(3650).optional().describe("Lookback window in days (default 30, up to 3650)."),
     limit: z.number().int().min(1).max(1000).optional().describe("Maximum rows (default 200)."),
   },
   get_visit_notes: {
@@ -152,7 +152,7 @@ export const inputSchemas = {
   },
   get_google_health_overview: {
     profile: profileParam,
-    days: z.number().int().min(1).max(365).optional().describe("Lookback window in days (default 30)."),
+    days: z.number().int().min(1).max(3650).optional().describe("Lookback window in days (default 30, up to 3650)."),
   },
   get_live_vitals: {
     profile: profileParam,
@@ -167,7 +167,7 @@ export const inputSchemas = {
   query_vitals_range: {
     profile: profileParam,
     type: z.enum(VITAL_TYPES).describe("Metric type to inspect (e.g. heart-rate, sleep, exercise, steps, spo2)."),
-    hoursBack: z.number().min(0.25).max(24 * 365).optional().describe("Lookback window in hours from now (default 24)."),
+    hoursBack: z.number().min(0.25).max(24 * 3650).optional().describe("Lookback window in hours from now (default 24)."),
     startIso: z.string().optional().describe("Optional ISO-8601 start timestamp (overrides hoursBack)."),
     endIso: z.string().optional().describe("Optional ISO-8601 end timestamp (default: now)."),
     bucketMinutes: z

@@ -30,8 +30,9 @@ const optionalString = z
 const EnvSchema = z.object({
   CHARTBRIDGE_DATA_DIR: optionalString,
   CHARTBRIDGE_VAULT_KEY: optionalString,
-  CHARTBRIDGE_CACHE_TTL_HOURS: z.coerce.number().positive().max(24 * 365).default(24),
+  CHARTBRIDGE_CACHE_TTL_HOURS: z.coerce.number().min(0).max(24 * 3650).default(24),
   CHARTBRIDGE_CACHE_ENCRYPTION: boolish.default(true),
+  CHARTBRIDGE_RETAIN_HISTORY: boolish.default(true),
   CHARTBRIDGE_LOG_LEVEL: z.enum(["debug", "info", "warn", "error"]).default("info"),
   CHARTBRIDGE_HTTP_AUTH_TOKEN: optionalString,
   CHARTBRIDGE_PUBLIC_HOST: optionalString,
@@ -63,8 +64,11 @@ export interface GoogleConfig {
 export interface AppConfig {
   dataDir: string;
   vaultKeyPassphrase: string | undefined;
+  /** Cache TTL in hours; 0 disables expiration so encrypted history is retained indefinitely. */
   cacheTtlHours: number;
   cacheEncryption: boolean;
+  /** When true, Google Health sync merges into local encrypted history instead of deleting older records. */
+  retainHistory: boolean;
   logLevel: "debug" | "info" | "warn" | "error";
   httpAuthToken: string | undefined;
   publicHost: string | undefined;
@@ -113,6 +117,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     vaultKeyPassphrase: e.CHARTBRIDGE_VAULT_KEY,
     cacheTtlHours: e.CHARTBRIDGE_CACHE_TTL_HOURS,
     cacheEncryption: e.CHARTBRIDGE_CACHE_ENCRYPTION,
+    retainHistory: e.CHARTBRIDGE_RETAIN_HISTORY,
     logLevel: e.CHARTBRIDGE_LOG_LEVEL,
     httpAuthToken: e.CHARTBRIDGE_HTTP_AUTH_TOKEN,
     publicHost: e.CHARTBRIDGE_PUBLIC_HOST?.toLowerCase(),

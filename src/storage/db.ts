@@ -167,11 +167,15 @@ export class HealthCache {
     return JSON.parse(row.payload);
   }
 
+  private computeExpiresAt(): number {
+    return this.ttlMs === 0 ? Number.MAX_SAFE_INTEGER : this.now() + this.ttlMs;
+  }
+
   /** Atomically replace all cached records for a source within a profile with a fresh sync result. */
   replaceSource(result: SyncResult, profile?: string): void {
     const prof = normalizeProfileId(profile ?? result.profile);
     const fetchedAt = new Date(this.now()).toISOString();
-    const expiresAt = this.now() + this.ttlMs;
+    const expiresAt = this.computeExpiresAt();
     const insert = this.db.prepare(
       "INSERT OR REPLACE INTO records (profile, id, source, category, payload, encrypted, fetched_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
     );
@@ -201,7 +205,7 @@ export class HealthCache {
   mergeSource(result: SyncResult, profile?: string): void {
     const prof = normalizeProfileId(profile ?? result.profile);
     const fetchedAt = new Date(this.now()).toISOString();
-    const expiresAt = this.now() + this.ttlMs;
+    const expiresAt = this.computeExpiresAt();
     const insert = this.db.prepare(
       "INSERT OR REPLACE INTO records (profile, id, source, category, payload, encrypted, fetched_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
     );
@@ -226,8 +230,9 @@ export class HealthCache {
     tx();
   }
 
-  /** Delete expired rows. Returns number of rows removed. */
+  /** Delete expired rows (no-op when ttlHours is 0). Returns number of rows removed. */
   prune(): number {
+    if (this.ttlMs === 0) return 0;
     return this.db.prepare("DELETE FROM records WHERE expires_at <= ?").run(this.now()).changes;
   }
 

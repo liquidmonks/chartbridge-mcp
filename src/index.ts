@@ -125,7 +125,9 @@ async function main(argv: string[]): Promise<void> {
     case "sync": {
       const { store, cache } = openContext(config);
       try {
-        const summaries = await syncAll(await buildAdapters(config, store, undefined, requestedProfile), cache, log);
+        const summaries = await syncAll(await buildAdapters(config, store, undefined, requestedProfile), cache, log, {
+          retainGoogleHistory: config.retainHistory,
+        });
         if (summaries.length === 0) {
           const hint = requestedProfile && requestedProfile !== DEFAULT_PROFILE_ID ? ` --profile ${requestedProfile}` : "";
           say(`No connected sources. Run \`chartbridge-mcp auth google${hint}\` or \`auth epic\` first.`);
@@ -287,7 +289,10 @@ async function main(argv: string[]): Promise<void> {
           autoSyncSeconds: config.google ? config.autoSyncSeconds : 0,
           getProfiles,
           onLiveSync: runLiveSync,
-          onSync: async (profile) => syncAll(await buildAdapters(config, store, undefined, profile), cache, log),
+          onSync: async (profile) =>
+            syncAll(await buildAdapters(config, store, undefined, profile), cache, log, {
+              retainGoogleHistory: config.retainHistory,
+            }),
         });
         const displayBase = config.publicHost ? `https://${config.publicHost}` : `http://${values.host}:${port}`;
         say(`\nLocal Health Dashboard: ${displayBase}/`);

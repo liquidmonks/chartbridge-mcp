@@ -448,7 +448,7 @@ export async function startHttp(ctx: ToolContext, log: Logger, opts: HttpOptions
         const result = runTool("query_vitals_range", ctx, {
           profile,
           type,
-          hoursBack: Number.isFinite(rawHours) ? Math.min(Math.max(rawHours, 0.5), 24 * 90) : 24,
+          hoursBack: Number.isFinite(rawHours) ? Math.min(Math.max(rawHours, 0.5), 24 * 3650) : 24,
           bucketMinutes: bucketMinutes && Number.isInteger(bucketMinutes) ? bucketMinutes : undefined,
           limit: 200,
         });
@@ -499,7 +499,7 @@ export async function startHttp(ctx: ToolContext, log: Logger, opts: HttpOptions
       try {
         const profile = parseQueryProfile();
         const rawDays = Number(url.searchParams.get("days") ?? "30");
-        const days = Number.isInteger(rawDays) && rawDays >= 1 && rawDays <= 365 ? rawDays : 30;
+        const days = Number.isInteger(rawDays) && rawDays >= 1 && rawDays <= 3650 ? rawDays : 30;
         const result = runTool("get_google_health_overview", ctx, { profile, days });
         res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(result));
       } catch (err) {
