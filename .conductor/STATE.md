@@ -8,7 +8,7 @@
   - Google Cloud project `chartbridge-mcp` (`chartbridge-mcp-518220`): `dev@liquidmonks.com`
   - Epic on FHIR: `dev@liquidmonks.com` (login username: `liquidmonks`), app `68147` (`ChartBridge MCP (Local Dev)` — Production Ready, Automatic Client Distribution locked to `None`, untouched)
   - LiveWell (target patient account to connect once unblocked): `joeguerrier@gmail.com`
-  - Secondary Google Health profile (`dahlia` / `"Dahlia"`): `muffins082004@gmail.com` — deployed & isolated in UI/API/MCP; waiting on Joe for (1) `dev@liquidmonks.com` passkey verification on Google Cloud Console (`chartbridge-mcp-518220`) to verify/add `muffins082004@gmail.com` as an OAuth Test User, and (2) `muffins082004@gmail.com` OAuth sign-in/consent.
+  - Secondary Google Health profile (`dahlia` / `"Dahlia"`): `muffins08242004@gmail.com` — deployed & isolated in UI/API/MCP; waiting on Joe for (1) `dev@liquidmonks.com` passkey verification on Google Cloud Console (`chartbridge-mcp-518220`) to verify/add `muffins08242004@gmail.com` as an OAuth Test User, and (2) `muffins08242004@gmail.com` OAuth sign-in/consent.
 
 ## Current Blocker — LiveWell / Epic Production
 - **Status:** Waiting on Epic developer team escalation reply from `open@epic.com`.
