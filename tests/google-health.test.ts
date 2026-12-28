@@ -95,7 +95,7 @@ describe("listFilter (per Google's filter record kinds)", () => {
 describe("GoogleHealthAdapter", () => {
   const fullRoutes = [
     ...routes,
-    (url: URL) => (/\/dataPoints$/.test(url.pathname) ? { json: { dataPoints: [] } } : undefined),
+    (url: URL) => (/\/dataPoints(?::reconcile)?$/.test(url.pathname) ? { json: { dataPoints: [] } } : undefined),
     (url: URL) =>
       url.pathname.endsWith("/dataTypes/total-calories/dataPoints:dailyRollUp")
         ? { json: { rollupDataPoints: [{ date: { year: 2026, month: 12, day: 13 }, totalCalories: { kcalSum: 2240 } }] } }

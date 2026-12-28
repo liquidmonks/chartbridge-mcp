@@ -86,17 +86,21 @@ export class GoogleHealthAdapter implements HealthDataAdapter {
             }
           }
           const rawStart = new Date(Math.max(start.getTime(), now.getTime() - 2 * 3_600_000));
-          const points = await this.opts.client.listDataPoints("heart-rate", { start: rawStart, end: now }, { maxPages: 1, pageSize: 200 });
+          const points = await this.opts.client.reconcileDataPoints("heart-rate", { start: rawStart, end: now }, { maxPages: 1, pageSize: 200 });
           for (const dp of points) {
             const v = mapDataPoint("heart-rate", dp, fetchedAt);
             if (v) records.vitals.push(v);
           }
           continue;
         }
-        const points =
-          dataType === "sleep"
-            ? await this.opts.client.reconcileDataPoints("sleep", { start, end: now }, { pageSize: 25 })
-            : await this.opts.client.listDataPoints(dataType, { start, end: now });
+        // Use Google Health's official :reconcile endpoint for all data types so simultaneous
+        // multi-device wear (e.g. Pixel Watch 4 + Fitbit Air) picks the higher-performing device
+        // during overlap and seamlessly preserves the other device when the watch is off-wrist.
+        const points = await this.opts.client.reconcileDataPoints(
+          dataType,
+          { start, end: now },
+          dataType === "sleep" ? { pageSize: 25 } : undefined,
+        );
         for (const dp of points) {
           const v = mapDataPoint(dataType, dp, fetchedAt);
           if (v) records.vitals.push(v);

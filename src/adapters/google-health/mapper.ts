@@ -72,6 +72,16 @@ function stableId(dataType: string, dp: Obj, when: string): string {
   return `google:${dataType}:${h}`;
 }
 
+function sourceDevice(dp: Obj): string | undefined {
+  const ds = isObj(dp.dataSource) ? dp.dataSource : undefined;
+  if (!ds) return undefined;
+  const dev = isObj(ds.device) ? ds.device : undefined;
+  if (dev && typeof dev.displayName === "string" && dev.displayName.trim()) return dev.displayName.trim();
+  if (dev && typeof dev.model === "string" && dev.model.trim()) return dev.model.trim();
+  if (typeof ds.platform === "string" && ds.platform.trim()) return ds.platform.trim();
+  return undefined;
+}
+
 const META: Record<VitalListDataType, { type: VitalType; label: string }> = {
   "heart-rate": { type: "heart-rate", label: "Heart rate" },
   "daily-resting-heart-rate": { type: "resting-heart-rate", label: "Resting heart rate" },
@@ -313,9 +323,11 @@ export function mapDataPoint(dataType: VitalListDataType, dp: DataPoint, fetched
           : undefined;
 
       const outOfBedCount = Array.isArray(payload.outOfBedSegments) ? payload.outOfBedSegments.length : 0;
+      const devName = sourceDevice(dp);
       details = {
         bedtime: iv.start,
         wakeTime: iv.end,
+        sourceDevice: devName,
         sleepType: typeof payload.type === "string" ? payload.type : undefined,
         stagesStatus: typeof metaObj?.stagesStatus === "string" ? metaObj.stagesStatus : undefined,
         minutesAsleep: resolvedMinutesAsleep,
@@ -378,6 +390,7 @@ export function mapDataPoint(dataType: VitalListDataType, dp: DataPoint, fetched
         const distMm = ms ? num(ms, "distanceMillimeters") : undefined;
         details = {
           exerciseType: exerciseType ?? "WORKOUT",
+          sourceDevice: sourceDevice(dp),
           startTime: iv.start,
           endTime: iv.end,
           activeMinutes: value,

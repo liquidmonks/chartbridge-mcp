@@ -1395,6 +1395,9 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
         typeof det.outOfBedCount === "number" && det.outOfBedCount > 0
           ? '<span class="stat-pill"><strong>Out of bed:</strong> ' + esc(det.outOfBedCount) + 'x</span>'
           : "",
+        typeof det.sourceDevice === "string" && det.sourceDevice
+          ? '<span class="stat-pill"><strong>Source:</strong> ' + esc(det.sourceDevice) + '</span>'
+          : "",
       ].filter(Boolean).join("");
 
       const barHtml = totalStages > 0
@@ -1446,6 +1449,7 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
         det.distanceMeters !== undefined ? '<span class="stat-pill">Distance: ' + esc(fmtNum(det.distanceMeters, "m")) + ' m</span>' : "",
         det.steps !== undefined ? '<span class="stat-pill">Steps: ' + esc(Number(det.steps).toLocaleString()) + '</span>' : "",
         det.activeZoneMinutes !== undefined ? '<span class="stat-pill">Active Zone: ' + esc(Math.round(det.activeZoneMinutes)) + ' min</span>' : "",
+        typeof det.sourceDevice === "string" && det.sourceDevice ? '<span class="stat-pill"><strong>Source:</strong> ' + esc(det.sourceDevice) + '</span>' : "",
       ].filter(Boolean).join("");
       return '<div class="session-card">' +
         '<div class="session-top"><strong>' + esc(w.label) + '</strong><span class="card-date">' + esc(fmtTime(w.effectiveDate)) + (w.effectiveEnd ? ' → ' + esc(fmtTime(w.effectiveEnd)) : '') + '</span></div>' +
