@@ -588,7 +588,7 @@ export const TOOL_METADATA: Record<ToolName, { title: string; description: strin
   query_vitals_range: {
     title: "Granular vitals & sessions by time range",
     description:
-      "Query exact timestamped readings, time-bucketed timelines (e.g. heart rate an hour ago in 5-min buckets), granular sleep stages & wake-up counts, and full workout details (calories, avg/max HR, distance, steps) for any time window.",
+      "Query exact timestamped readings, time-bucketed timelines (e.g. heart rate an hour ago in 5-min buckets), granular sleep details (sleep efficiency %, time in bed, awake time, sleep stages, Deep+REM restorative sleep, time to first Deep/REM, full awakenings, and short awakenings/interruptions; note Google Health's proprietary 0–100 Sleep Score is app-only and not exposed by Google Health API v4), and full workout details (calories, avg/max HR, distance, steps) for any time window.",
   },
 };
 
@@ -674,6 +674,49 @@ export function buildLiveVitalsSnapshot(
     return item ? { value: Math.round(item.value! * 10) / 10, unit: item.unit ?? "", timestamp: item.effectiveDate } : null;
   };
 
+  const latestSleepVital = vitals.find((v) => v.type === "sleep");
+  const latestSleepDet = latestSleepVital?.details;
+  const latestSleep = latestSleepVital
+    ? {
+        value: Math.round(latestSleepVital.value! * 10) / 10,
+        unit: latestSleepVital.unit ?? "",
+        timestamp: latestSleepVital.effectiveDate,
+        ...(latestSleepDet
+          ? {
+              efficiencyPercent:
+                typeof latestSleepDet.sleepEfficiencyPercent === "number"
+                  ? latestSleepDet.sleepEfficiencyPercent
+                  : typeof latestSleepDet.minutesAsleep === "number" &&
+                      typeof latestSleepDet.minutesInBed === "number" &&
+                      latestSleepDet.minutesInBed > 0
+                    ? Math.max(0, Math.min(100, Math.round((latestSleepDet.minutesAsleep / latestSleepDet.minutesInBed) * 100)))
+                    : undefined,
+              minutesInBed: typeof latestSleepDet.minutesInBed === "number" ? latestSleepDet.minutesInBed : undefined,
+              minutesAwake: typeof latestSleepDet.minutesAwake === "number" ? latestSleepDet.minutesAwake : undefined,
+              fullAwakeningsCount:
+                typeof latestSleepDet.fullAwakeningsCount === "number"
+                  ? latestSleepDet.fullAwakeningsCount
+                  : typeof latestSleepDet.awakeCount === "number"
+                    ? latestSleepDet.awakeCount
+                    : undefined,
+              shortAwakeningsCount:
+                typeof latestSleepDet.shortAwakeningsCount === "number" ? latestSleepDet.shortAwakeningsCount : undefined,
+              shortAwakeningsMinutes:
+                typeof latestSleepDet.shortAwakeningsMinutes === "number" ? latestSleepDet.shortAwakeningsMinutes : undefined,
+              restorativeMinutes:
+                typeof latestSleepDet.restorativeMinutes === "number" ? latestSleepDet.restorativeMinutes : undefined,
+              restorativePercent:
+                typeof latestSleepDet.restorativePercent === "number" ? latestSleepDet.restorativePercent : undefined,
+              timeToFirstDeepOrRemMinutes:
+                typeof latestSleepDet.timeToFirstDeepOrRemMinutes === "number"
+                  ? latestSleepDet.timeToFirstDeepOrRemMinutes
+                  : undefined,
+              stageMinutes: latestSleepDet.stageMinutes,
+            }
+          : {}),
+      }
+    : null;
+
   const googleSync = ctx.reader.syncStates(prof).find((s) => s.source === "google-health");
   return {
     generatedAt: now.toISOString(),
@@ -695,6 +738,6 @@ export function buildLiveVitalsSnapshot(
     todayFloors: sumToday("floors"),
     latestRestingHr: latestOf("resting-heart-rate"),
     latestSpo2: latestOf("spo2"),
-    latestSleep: latestOf("sleep"),
+    latestSleep,
   };
 }

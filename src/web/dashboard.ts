@@ -1095,13 +1095,24 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
       { type: "floors", label: "Floors", val: d.todayFloors, unit: "floors", color: "#65a30d" },
       { type: "resting-heart-rate", label: "Resting HR", val: d.latestRestingHr ? d.latestRestingHr.value : null, unit: "bpm", color: "#d94848" },
       { type: "spo2", label: "Blood Oxygen", val: d.latestSpo2 ? d.latestSpo2.value : null, unit: "%", color: "#0f766e" },
-      { type: "sleep", label: "Last Sleep", val: d.latestSleep ? d.latestSleep.value : null, unit: "min", color: "#7c5cbf" },
+      {
+        type: "sleep",
+        label: "Last Sleep",
+        val: d.latestSleep ? d.latestSleep.value : null,
+        unit: "min",
+        color: "#7c5cbf",
+        sub: d.latestSleep && typeof d.latestSleep.efficiencyPercent === "number"
+          ? d.latestSleep.efficiencyPercent + "% efficiency" +
+            (typeof d.latestSleep.fullAwakeningsCount === "number" ? " · " + d.latestSleep.fullAwakeningsCount + "x awake" : "")
+          : "",
+      },
     ];
     document.getElementById("live-mini-row").innerHTML = minis.map((m) => {
       const txt = m.val === null || m.val === undefined ? "—" : fmtNum(m.val, m.unit);
       const u = m.unit === "min" && m.val >= 90 ? "" : m.unit;
+      const subHtml = m.sub ? '<div style="font-size:11px;color:var(--muted);margin-top:4px">' + esc(m.sub) + '</div>' : "";
       return '<div class="mini-card clickable" data-detail-type="' + esc(m.type) + '" data-detail-title="' + esc(m.label) + '"><div class="mini-head"><span class="mini-label">' + esc(m.label) + '</span><span style="width:8px;height:8px;border-radius:50%;background:' + m.color + '"></span></div>' +
-        '<div class="mini-val num">' + esc(txt) + '<span>' + esc(u) + '</span></div></div>';
+        '<div class="mini-val num">' + esc(txt) + '<span>' + esc(u) + '</span></div>' + subHtml + '</div>';
     }).join("");
 
     const upd = document.getElementById("live-updated");
@@ -1327,39 +1338,100 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
 
   function renderSleepDetails(items) {
     if (!items || items.length === 0) return '<div class="empty">No sleep sessions cached in this window. Try switching to 7d or 30d.</div>';
-    return items.map((s) => {
+    const cardsHtml = items.map((s) => {
       const det = s.details || {};
       const st = det.stageMinutes || {};
-      const awake = st.awake || 0, rem = st.rem || 0, light = st.light || 0, deep = st.deep || 0;
-      const totalStages = awake + rem + light + deep;
+      const awake = st.awake || 0, rem = st.rem || 0, light = st.light || 0, deep = st.deep || 0, restless = st.restless || 0;
+      const totalStages = awake + rem + light + deep + restless;
       const pct = (v) => totalStages > 0 ? Math.round((v / totalStages) * 100) : 0;
-      const awakeCount = typeof det.awakeCount === "number" ? det.awakeCount : 0;
+      const minutesAsleep = typeof det.minutesAsleep === "number" ? det.minutesAsleep : s.value;
+      const minutesInBed = typeof det.minutesInBed === "number" ? det.minutesInBed : null;
+      const minutesAwake = typeof det.minutesAwake === "number" ? det.minutesAwake : awake;
+      const eff = typeof det.sleepEfficiencyPercent === "number"
+        ? det.sleepEfficiencyPercent
+        : (minutesInBed && minutesInBed > 0 && typeof minutesAsleep === "number"
+          ? Math.max(0, Math.min(100, Math.round((minutesAsleep / minutesInBed) * 100)))
+          : null);
+      const fullAwakenings = typeof det.fullAwakeningsCount === "number"
+        ? det.fullAwakeningsCount
+        : (typeof det.awakeCount === "number" ? det.awakeCount : 0);
+      const shortAwakeningsCount = typeof det.shortAwakeningsCount === "number" ? det.shortAwakeningsCount : null;
+      const shortAwakeningsMin = typeof det.shortAwakeningsMinutes === "number" ? det.shortAwakeningsMinutes : null;
+      const restorativeMin = typeof det.restorativeMinutes === "number"
+        ? det.restorativeMinutes
+        : (deep + rem > 0 ? deep + rem : null);
+      const restorativePct = typeof det.restorativePercent === "number"
+        ? det.restorativePercent
+        : (restorativeMin && minutesAsleep > 0 ? Math.min(100, Math.round((restorativeMin / minutesAsleep) * 100)) : null);
+      const timeToRestorative = typeof det.timeToFirstDeepOrRemMinutes === "number" ? det.timeToFirstDeepOrRemMinutes : null;
       const awakeEvents = Array.isArray(det.stages)
         ? det.stages.filter((x) => x.type === "AWAKE").map((x) => fmtTime(x.startTime) + " (" + x.minutes + "m)")
         : [];
+
+      const durationPills = [
+        eff !== null ? '<span class="stat-pill"><strong>Efficiency:</strong> ' + esc(eff) + '%</span>' : "",
+        minutesInBed !== null ? '<span class="stat-pill"><strong>Time in bed:</strong> ' + esc(fmtNum(minutesInBed, "min")) + '</span>' : "",
+        '<span class="stat-pill"><strong>Total awake:</strong> ' + esc(fmtNum(minutesAwake, "min")) + '</span>',
+        typeof det.minutesToFallAsleep === "number" && det.minutesToFallAsleep > 0
+          ? '<span class="stat-pill"><strong>To fall asleep:</strong> ' + esc(det.minutesToFallAsleep) + 'm</span>' : "",
+        typeof det.minutesAfterWakeUp === "number" && det.minutesAfterWakeUp > 0
+          ? '<span class="stat-pill"><strong>After wake up:</strong> ' + esc(det.minutesAfterWakeUp) + 'm</span>' : "",
+      ].filter(Boolean).join("");
+
+      const qualityPills = [
+        restorativeMin !== null
+          ? '<span class="stat-pill"><strong>Deep + REM:</strong> ' + esc(fmtNum(restorativeMin, "min")) + (restorativePct !== null ? ' (' + esc(restorativePct) + '%)' : "") + '</span>'
+          : "",
+        timeToRestorative !== null
+          ? '<span class="stat-pill"><strong>Time to first Deep/REM:</strong> ' + esc(timeToRestorative) + 'm</span>'
+          : "",
+        shortAwakeningsCount !== null
+          ? '<span class="stat-pill"><strong>Short awakenings / Interruptions:</strong> ' + esc(shortAwakeningsCount) + 'x' + (shortAwakeningsMin ? ' (' + esc(shortAwakeningsMin) + 'm)' : "") + '</span>'
+          : "",
+        '<span class="stat-pill"><strong>Full awakenings:</strong> ' + esc(fullAwakenings) + 'x</span>',
+        restless > 0
+          ? '<span class="stat-pill"><strong>Restless:</strong> ' + esc(fmtNum(restless, "min")) + (det.restlessCount ? ' (' + esc(det.restlessCount) + 'x)' : "") + '</span>'
+          : "",
+        typeof det.outOfBedCount === "number" && det.outOfBedCount > 0
+          ? '<span class="stat-pill"><strong>Out of bed:</strong> ' + esc(det.outOfBedCount) + 'x</span>'
+          : "",
+      ].filter(Boolean).join("");
+
       const barHtml = totalStages > 0
         ? '<div class="stage-bar">' +
             '<div style="width:' + pct(deep) + '%;background:#0f766e" title="Deep: ' + deep + 'm"></div>' +
             '<div style="width:' + pct(light) + '%;background:#1f7a5c" title="Light: ' + light + 'm"></div>' +
             '<div style="width:' + pct(rem) + '%;background:#7c5cbf" title="REM: ' + rem + 'm"></div>' +
+            (restless > 0 ? '<div style="width:' + pct(restless) + '%;background:#d97706" title="Restless: ' + restless + 'm"></div>' : "") +
             '<div style="width:' + pct(awake) + '%;background:#d94848" title="Awake: ' + awake + 'm"></div>' +
           '</div>' +
           '<div class="session-metrics">' +
             '<span class="stat-pill">Deep: ' + fmtNum(deep, "min") + ' (' + pct(deep) + '%)</span>' +
             '<span class="stat-pill">Light: ' + fmtNum(light, "min") + ' (' + pct(light) + '%)</span>' +
             '<span class="stat-pill">REM: ' + fmtNum(rem, "min") + ' (' + pct(rem) + '%)</span>' +
+            (restless > 0 ? '<span class="stat-pill">Restless: ' + fmtNum(restless, "min") + ' (' + pct(restless) + '%)</span>' : "") +
             '<span class="stat-pill">Awake: ' + fmtNum(awake, "min") + ' (' + pct(awake) + '%)</span>' +
           '</div>'
         : '<div class="empty" style="padding:4px 0 0;">Stage breakdown not included in this sleep log (run Full Sync to refresh).</div>';
+
       const awakeHtml = awakeEvents.length > 0
-        ? '<div class="awake-list"><strong>Awake moments (' + awakeCount + '):</strong> ' + esc(awakeEvents.slice(0, 10).join(" · ")) + '</div>'
+        ? '<div class="awake-list"><strong>Full awake moments (' + fullAwakenings + '):</strong> ' + esc(awakeEvents.slice(0, 10).join(" · ")) + '</div>'
         : "";
+      const badgeTxt = fmtNum(s.value, "min") + " asleep" + (eff !== null ? " · " + eff + "% efficiency" : "") + " · " + fullAwakenings + "x awake";
       return '<div class="session-card">' +
         '<div class="session-top"><strong>' + esc(fmtTime(det.bedtime || s.effectiveDate)) + ' → ' + esc(fmtTime(det.wakeTime || s.effectiveEnd)) + '</strong>' +
-        '<span class="badge active">' + esc(fmtNum(s.value, "min")) + ' asleep · Woke up ' + esc(awakeCount) + 'x</span></div>' +
-        barHtml + awakeHtml +
+        '<span class="badge active">' + esc(badgeTxt) + '</span></div>' +
+        '<div class="session-metrics" style="margin-bottom:8px">' + durationPills + '</div>' +
+        barHtml +
+        '<div class="session-metrics" style="margin-top:8px">' + qualityPills + '</div>' +
+        awakeHtml +
       '</div>';
     }).join("");
+    const apiNoteHtml = '<div style="margin-top:10px;padding:10px 12px;border-radius:12px;background:var(--surface-2);font-size:12px;color:var(--muted);line-height:1.5">' +
+      '<strong>About Google Health Sleep Score:</strong> Google Health API v4 exposes sleep duration, efficiency, sleep stages, full awakenings, and short awakenings/interruptions shown above. ' +
+      'The Google Health / Fitbit app&#39;s proprietary 0–100 <em>Sleep Score</em> and personal in-range/below-range bands (<em>Time to sound sleep</em>, <em>Sound sleep</em>, <em>Restlessness</em>, <em>Interruptions</em>, <em>Full awakenings</em>) are app-only and are not exposed by the API.' +
+    '</div>';
+    return cardsHtml + apiNoteHtml;
   }
 
   function renderExerciseDetails(items) {

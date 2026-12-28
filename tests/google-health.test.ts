@@ -201,4 +201,74 @@ describe("GoogleHealthAdapter", () => {
     expect(records.vitals.some((v) => v.type === "sleep")).toBe(false);
     expect(records.vitals.some((v) => v.type === "heart-rate")).toBe(true);
   });
+
+  it("extracts sleep efficiency, time in bed, latency, short awakenings, and restorative stages (CB-005)", async () => {
+    const { mapDataPoint } = await import("../src/adapters/google-health/mapper.js");
+    const vital = mapDataPoint(
+      "sleep",
+      {
+        name: "users/me/dataTypes/sleep/dataPoints/sleep-cb005",
+        sleep: {
+          interval: {
+            startTime: "2026-12-26T23:00:00Z",
+            endTime: "2026-12-27T07:00:00Z",
+          },
+          type: "STAGES",
+          metadata: { mainSleep: true, stagesStatus: "SUCCEEDED", processed: true },
+          summary: {
+            minutesInSleepPeriod: "480",
+            minutesAsleep: "432",
+            minutesAwake: "48",
+            minutesToFallAsleep: "12",
+            minutesAfterWakeUp: "6",
+            stagesSummary: [
+              { type: "DEEP", minutes: "90", count: "4" },
+              { type: "LIGHT", minutes: "242", count: "18" },
+              { type: "REM", minutes: "100", count: "5" },
+              { type: "AWAKE", minutes: "48", count: "3" },
+            ],
+          },
+          stages: [
+            { type: "LIGHT", startTime: "2026-12-26T23:00:00Z", endTime: "2026-12-26T23:25:00Z" },
+            { type: "DEEP", startTime: "2026-12-26T23:25:00Z", endTime: "2026-12-27T00:55:00Z" },
+            { type: "AWAKE", startTime: "2026-12-27T02:00:00Z", endTime: "2026-12-27T02:15:00Z" },
+            { type: "REM", startTime: "2026-12-27T03:00:00Z", endTime: "2026-12-27T04:40:00Z" },
+          ],
+          shortAwakenings: [
+            { type: "AWAKE", startTime: "2026-12-27T01:10:00Z", endTime: "2026-12-27T01:12:00Z" },
+            { type: "AWAKE", startTime: "2026-12-27T04:50:00Z", endTime: "2026-12-27T04:51:30Z" },
+          ],
+          outOfBedSegments: [
+            { startTime: "2026-12-27T02:02:00Z", endTime: "2026-12-27T02:07:00Z" },
+          ],
+        },
+      },
+      "2026-12-27T12:00:00Z",
+    );
+
+    expect(vital).toBeDefined();
+    expect(vital!.value).toBe(432);
+    expect(vital!.unit).toBe("min");
+    expect(vital!.details).toMatchObject({
+      sleepType: "STAGES",
+      stagesStatus: "SUCCEEDED",
+      minutesAsleep: 432,
+      minutesInBed: 480,
+      minutesInSleepPeriod: 480,
+      minutesAwake: 48,
+      sleepEfficiencyPercent: 90,
+      minutesToFallAsleep: 12,
+      minutesAfterWakeUp: 6,
+      awakeCount: 1,
+      fullAwakeningsCount: 1,
+      shortAwakeningsCount: 2,
+      shortAwakeningsMinutes: 3.5,
+      restorativeMinutes: 190,
+      restorativePercent: 44,
+      timeToFirstDeepOrRemMinutes: 25,
+      outOfBedCount: 1,
+      mainSleep: true,
+    });
+  });
 });
+

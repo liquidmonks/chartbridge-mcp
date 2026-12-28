@@ -199,6 +199,8 @@ export function mapDataPoint(dataType: VitalListDataType, dp: DataPoint, fetched
       const stageMinutes: Record<string, number> = { awake: 0, rem: 0, light: 0, deep: 0 };
       const stagesOut: Array<{ type: string; startTime: string; endTime?: string; minutes: number }> = [];
       let awakeCount = 0;
+      let restlessCount = 0;
+      let firstRestorativeStartMs: number | undefined;
 
       if (Array.isArray(payload.stages)) {
         for (const st of payload.stages) {
@@ -207,9 +209,11 @@ export function mapDataPoint(dataType: VitalListDataType, dp: DataPoint, fetched
           const stStart = typeof st.startTime === "string" ? st.startTime : undefined;
           const stEnd = typeof st.endTime === "string" ? st.endTime : undefined;
           if (!rawType || !stStart) continue;
+          const startMs = Date.parse(stStart);
+          const endMs = stEnd ? Date.parse(stEnd) : Number.NaN;
           const mins =
-            stEnd && !Number.isNaN(Date.parse(stEnd)) && !Number.isNaN(Date.parse(stStart))
-              ? Math.max(0, Math.round((Date.parse(stEnd) - Date.parse(stStart)) / 60_000))
+            !Number.isNaN(endMs) && !Number.isNaN(startMs)
+              ? Math.max(0, Math.round((endMs - startMs) / 60_000))
               : 0;
           stagesOut.push({ type: rawType, startTime: stStart, endTime: stEnd, minutes: mins });
           if (rawType === "AWAKE") {
@@ -217,10 +221,19 @@ export function mapDataPoint(dataType: VitalListDataType, dp: DataPoint, fetched
             stageMinutes.awake = (stageMinutes.awake ?? 0) + mins;
           } else if (rawType === "REM") {
             stageMinutes.rem = (stageMinutes.rem ?? 0) + mins;
+            if (!Number.isNaN(startMs) && (firstRestorativeStartMs === undefined || startMs < firstRestorativeStartMs)) {
+              firstRestorativeStartMs = startMs;
+            }
           } else if (rawType === "LIGHT" || rawType === "ASLEEP") {
             stageMinutes.light = (stageMinutes.light ?? 0) + mins;
           } else if (rawType === "DEEP") {
             stageMinutes.deep = (stageMinutes.deep ?? 0) + mins;
+            if (!Number.isNaN(startMs) && (firstRestorativeStartMs === undefined || startMs < firstRestorativeStartMs)) {
+              firstRestorativeStartMs = startMs;
+            }
+          } else if (rawType === "RESTLESS") {
+            restlessCount += 1;
+            stageMinutes.restless = (stageMinutes.restless ?? 0) + mins;
           }
         }
       }
@@ -240,27 +253,90 @@ export function mapDataPoint(dataType: VitalListDataType, dp: DataPoint, fetched
             stageMinutes.light = Math.round(mins);
           } else if (rawType === "DEEP" && mins !== undefined && stageMinutes.deep === 0) {
             stageMinutes.deep = Math.round(mins);
+          } else if (rawType === "RESTLESS") {
+            if (mins !== undefined && (stageMinutes.restless ?? 0) === 0) stageMinutes.restless = Math.round(mins);
+            if (cnt !== undefined && restlessCount === 0) restlessCount = Math.round(cnt);
           }
         }
       }
+
+      // Brief overlapping wake transitions exposed by Google Health API v4 (`sleep.shortAwakenings`).
+      const shortAwakeningsOut: Array<{ startTime: string; endTime?: string; minutes: number }> = [];
+      let shortAwakeningsMinutes = 0;
+      if (Array.isArray(payload.shortAwakenings)) {
+        for (const sa of payload.shortAwakenings) {
+          if (!isObj(sa)) continue;
+          const saStart = typeof sa.startTime === "string" ? sa.startTime : undefined;
+          const saEnd = typeof sa.endTime === "string" ? sa.endTime : undefined;
+          if (!saStart) continue;
+          const startMs = Date.parse(saStart);
+          const endMs = saEnd ? Date.parse(saEnd) : Number.NaN;
+          const mins =
+            !Number.isNaN(endMs) && !Number.isNaN(startMs)
+              ? Math.max(0, Math.round(((endMs - startMs) / 60_000) * 10) / 10)
+              : 0;
+          shortAwakeningsMinutes += mins;
+          shortAwakeningsOut.push({ startTime: saStart, endTime: saEnd, minutes: mins });
+        }
+      }
+      shortAwakeningsMinutes = Math.round(shortAwakeningsMinutes * 10) / 10;
+
+      const resolvedMinutesAsleep = minutesAsleep !== undefined ? Math.round(minutesAsleep) : value;
+      const summaryInPeriod = summary ? num(summary, "minutesInSleepPeriod", "minutesInBed") : undefined;
+      const minutesInBed =
+        summaryInPeriod !== undefined
+          ? Math.round(summaryInPeriod)
+          : iv.start && iv.end && !Number.isNaN(Date.parse(iv.start)) && !Number.isNaN(Date.parse(iv.end))
+            ? Math.round((Date.parse(iv.end) - Date.parse(iv.start)) / 60_000)
+            : value;
+      const minutesAwake = summary ? num(summary, "minutesAwake") ?? stageMinutes.awake : stageMinutes.awake;
+      const minutesToFallAsleep = summary ? num(summary, "minutesToFallAsleep") : undefined;
+      const minutesAfterWakeUp = summary ? num(summary, "minutesAfterWakeUp") : undefined;
+
+      // Official Google Health API v4 efficiency formula: round((minutesAsleep / minutesInSleepPeriod) * 100).
+      const sleepEfficiencyPercent =
+        resolvedMinutesAsleep !== undefined && minutesInBed !== undefined && minutesInBed > 0
+          ? Math.max(0, Math.min(100, Math.round((resolvedMinutesAsleep / minutesInBed) * 100)))
+          : undefined;
+
+      const restorativeMinutes = (stageMinutes.deep ?? 0) + (stageMinutes.rem ?? 0);
+      const restorativePercent =
+        resolvedMinutesAsleep !== undefined && resolvedMinutesAsleep > 0 && restorativeMinutes > 0
+          ? Math.min(100, Math.round((restorativeMinutes / resolvedMinutesAsleep) * 100))
+          : undefined;
+
+      const bedtimeMs = iv.start ? Date.parse(iv.start) : Number.NaN;
+      const timeToFirstDeepOrRemMinutes =
+        !Number.isNaN(bedtimeMs) && firstRestorativeStartMs !== undefined && firstRestorativeStartMs >= bedtimeMs
+          ? Math.round((firstRestorativeStartMs - bedtimeMs) / 60_000)
+          : undefined;
 
       const outOfBedCount = Array.isArray(payload.outOfBedSegments) ? payload.outOfBedSegments.length : 0;
       details = {
         bedtime: iv.start,
         wakeTime: iv.end,
-        minutesAsleep: minutesAsleep ?? value,
-        minutesAwake: summary ? num(summary, "minutesAwake") ?? stageMinutes.awake : stageMinutes.awake,
-        minutesInBed:
-          summary && num(summary, "minutesInBed") !== undefined
-            ? num(summary, "minutesInBed")
-            : iv.start && iv.end
-              ? Math.round((Date.parse(iv.end) - Date.parse(iv.start)) / 60_000)
-              : value,
+        sleepType: typeof payload.type === "string" ? payload.type : undefined,
+        stagesStatus: typeof metaObj?.stagesStatus === "string" ? metaObj.stagesStatus : undefined,
+        minutesAsleep: resolvedMinutesAsleep,
+        minutesAwake: minutesAwake !== undefined ? Math.round(minutesAwake) : undefined,
+        minutesInBed,
+        minutesInSleepPeriod: minutesInBed,
+        sleepEfficiencyPercent,
+        minutesToFallAsleep: minutesToFallAsleep !== undefined ? Math.round(minutesToFallAsleep) : undefined,
+        minutesAfterWakeUp: minutesAfterWakeUp !== undefined ? Math.round(minutesAfterWakeUp) : undefined,
         awakeCount,
+        fullAwakeningsCount: awakeCount,
+        shortAwakeningsCount: shortAwakeningsOut.length,
+        shortAwakeningsMinutes,
+        restlessCount: restlessCount > 0 ? restlessCount : undefined,
+        restorativeMinutes: restorativeMinutes > 0 ? restorativeMinutes : undefined,
+        restorativePercent,
+        timeToFirstDeepOrRemMinutes,
         outOfBedCount,
         mainSleep: typeof metaObj?.mainSleep === "boolean" ? metaObj.mainSleep : undefined,
         stageMinutes,
         stages: stagesOut.slice(0, 120),
+        shortAwakenings: shortAwakeningsOut.length > 0 ? shortAwakeningsOut.slice(0, 60) : undefined,
       };
       break;
     }
