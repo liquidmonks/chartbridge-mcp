@@ -1,6 +1,7 @@
 # ChartBridge MCP — Conductor State
 
-- **Last Updated (UTC):** `2026-12-28T00:47Z`
+- **Last Updated (UTC):** `2026-12-28T00:49Z`
+- **Last VPS Deploy:** `6420371` (CB-005) pulled, built, and `chartbridge-mcp.service` restarted (active); `chartbridge-mcp-sync.service` re-run 00:48Z: `default` and `dahlia` Google Health syncs OK (sleep vitals carry `sleepEfficiencyPercent`, `shortAwakenings`, `minutesInSleepPeriod`, `restorativeMinutes`, `timeToFirstDeepOrRemMinutes`); `/healthz` 200. Epic FHIR sync skipped with "session expired" (needs `chartbridge-mcp auth epic` re-run by Joe).
 - **Repository:** `liquidmonks/chartbridge-mcp` (`main` — CI green, 127/127 tests passing, incl. `CB-004` Google Sign-In & `CB-005` Sleep Efficiency/Quality metrics)
 - **Live Site:** https://chartbridge.access.ly/ (`/healthz`, `/`, `/auth/google` 302 PKCE redirect, `/icon.png`, `/privacy`, `/terms`, `/api/profiles`, `/api/live`, `/api/overview?days=365`, `/api/overview?days=365&profile=dahlia` all verified)
 - **VPS Host:** HomeGateway `157.173.196.255` (SSH strictly `root@157.173.196.255` with `~/.ssh/id_ed25519`; service `chartbridge-mcp.service` at `/opt/chartbridge-mcp`; daily sync timer `chartbridge-mcp-sync.timer` enabled & active; env `/etc/chartbridge-mcp/env` includes `CHARTBRIDGE_PROFILES=dahlia:Dahlia`, `CHARTBRIDGE_CACHE_TTL_HOURS=0`, `CHARTBRIDGE_RETAIN_HISTORY=true`, `GOOGLE_WEB_CLIENT_ID`, `GOOGLE_WEB_CLIENT_SECRET`, and `CHARTBRIDGE_WEB_ALLOWED_EMAILS=00postoffice00@gmail.com,joeguerrier@gmail.com,muffins08242004@gmail.com`; pre-CB-003 backup at `/var/lib/chartbridge-mcp/cache.db.bak-pre-cb003`)
