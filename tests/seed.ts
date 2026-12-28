@@ -44,7 +44,7 @@ export async function seededCache(opts: { encrypt?: boolean; ttlHours?: number; 
   };
   const gfetch = mockFetch([
     (url) => {
-      const listMatch = /\/dataTypes\/([a-z-]+)\/dataPoints$/.exec(url.pathname);
+      const listMatch = /\/dataTypes\/([a-z-]+)\/dataPoints(?::reconcile)?$/.exec(url.pathname);
       if (listMatch) return { json: gdata[listMatch[1]!] ?? { dataPoints: [] } };
       const rollupMatch = /\/dataTypes\/([a-z-]+)\/dataPoints:dailyRollUp$/.exec(url.pathname);
       if (rollupMatch) return { json: syntheticRollups[rollupMatch[1]!] ?? { rollupDataPoints: [] } };

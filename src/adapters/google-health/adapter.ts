@@ -93,7 +93,10 @@ export class GoogleHealthAdapter implements HealthDataAdapter {
           }
           continue;
         }
-        const points = await this.opts.client.listDataPoints(dataType, { start, end: now });
+        const points =
+          dataType === "sleep"
+            ? await this.opts.client.reconcileDataPoints("sleep", { start, end: now }, { pageSize: 25 })
+            : await this.opts.client.listDataPoints(dataType, { start, end: now });
         for (const dp of points) {
           const v = mapDataPoint(dataType, dp, fetchedAt);
           if (v) records.vitals.push(v);

@@ -25,6 +25,7 @@ export class GoogleHealthError extends Error {
 export const DataPointSchema = z
   .object({
     name: z.string().optional(),
+    dataPointName: z.string().optional(),
     dataSource: z.record(z.string(), z.unknown()).optional(),
   })
   .catchall(z.unknown());
@@ -174,6 +175,44 @@ export class GoogleHealthClient {
       if (pageToken) url.searchParams.set("pageToken", pageToken);
       const parsed = ListResponseSchema.safeParse(await this.request(url.toString(), { method: "GET" }));
       if (!parsed.success) throw new GoogleHealthError(`Unexpected list response for ${dataType}`);
+      out.push(...parsed.data.dataPoints);
+      pageToken = parsed.data.nextPageToken;
+      pages++;
+    } while (pageToken && pages < maxPages);
+    return out;
+  }
+
+  /**
+   * Reconcile data points from multiple sources into a single deduplicated stream
+   * (`GET .../dataPoints:reconcile`). Recommended by Google Health API v4 for `sleep`
+   * so overlapping sessions from multiple devices/apps collapse into one canonical night.
+   */
+  async reconcileDataPoints(
+    dataType: string,
+    range: { start: Date; end: Date },
+    opts?: { maxPages?: number; pageSize?: number },
+  ): Promise<DataPoint[]> {
+    if (isRollupOnly(dataType)) {
+      throw new GoogleHealthError(`"${dataType}" is rollup-only; use dailyRollUp instead of reconcile`);
+    }
+    const filter = listFilter(dataType, range);
+    const maxPages = opts?.maxPages ?? this.maxPages;
+    const requestedPageSize = opts?.pageSize;
+    const pageSize =
+      dataType === "sleep" && requestedPageSize !== undefined
+        ? Math.min(25, Math.max(1, Math.trunc(requestedPageSize)))
+        : requestedPageSize;
+
+    const out: DataPoint[] = [];
+    let pageToken: string | undefined;
+    let pages = 0;
+    do {
+      const url = new URL(`${this.parent(dataType)}:reconcile`, this.baseUrl);
+      url.searchParams.set("filter", filter);
+      if (pageSize) url.searchParams.set("pageSize", String(pageSize));
+      if (pageToken) url.searchParams.set("pageToken", pageToken);
+      const parsed = ListResponseSchema.safeParse(await this.request(url.toString(), { method: "GET" }));
+      if (!parsed.success) throw new GoogleHealthError(`Unexpected reconcile response for ${dataType}`);
       out.push(...parsed.data.dataPoints);
       pageToken = parsed.data.nextPageToken;
       pages++;

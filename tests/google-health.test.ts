@@ -7,7 +7,7 @@ import { fixture, mockFetch, TEST_NOW } from "./helpers.js";
 const data = fixture<Record<string, unknown>>("google-health/data-points.json");
 const routes = [
   (url: URL) => {
-    const m = /\/v4\/users\/me\/dataTypes\/([a-z-]+)\/dataPoints$/.exec(url.pathname);
+    const m = /\/v4\/users\/me\/dataTypes\/([a-z-]+)\/dataPoints(?::reconcile)?$/.exec(url.pathname);
     return m && data[m[1]!] ? { json: data[m[1]!] } : undefined;
   },
 ];
@@ -185,7 +185,7 @@ describe("GoogleHealthAdapter", () => {
   it("skips a data type Google rejects as INVALID_ARGUMENT and keeps syncing the rest", async () => {
     const { fetch } = mockFetch([
       (url) =>
-        url.pathname.endsWith("/dataTypes/sleep/dataPoints")
+        url.pathname.endsWith("/dataTypes/sleep/dataPoints:reconcile")
           ? { status: 400, json: { error: { status: "INVALID_ARGUMENT", message: "Invalid filter data type restriction." } } }
           : undefined,
       ...fullRoutes,
@@ -202,12 +202,26 @@ describe("GoogleHealthAdapter", () => {
     expect(records.vitals.some((v) => v.type === "heart-rate")).toBe(true);
   });
 
+  it("queries sleep via :reconcile with pageSize<=25 and preserves dataPointName IDs", async () => {
+    const { fetch, calls } = mockFetch(fullRoutes);
+    const adapter = new GoogleHealthAdapter({
+      client: new GoogleHealthClient({ getAccessToken: token, fetchImpl: fetch }),
+      grantedScopes: [GOOGLE_HEALTH_READ_SCOPES[2]], // sleep only
+      now: () => TEST_NOW,
+    });
+    await adapter.fetchAll();
+    expect(calls).toHaveLength(1);
+    const url = new URL(calls[0]!.url);
+    expect(url.pathname).toBe("/v4/users/me/dataTypes/sleep/dataPoints:reconcile");
+    expect(url.searchParams.get("pageSize")).toBe("25");
+  });
+
   it("extracts sleep efficiency, time in bed, latency, short awakenings, and restorative stages (CB-005)", async () => {
     const { mapDataPoint } = await import("../src/adapters/google-health/mapper.js");
     const vital = mapDataPoint(
       "sleep",
       {
-        name: "users/me/dataTypes/sleep/dataPoints/sleep-cb005",
+        dataPointName: "users/me/dataTypes/sleep/dataPoints/sleep-cb005",
         sleep: {
           interval: {
             startTime: "2026-12-26T23:00:00Z",
@@ -247,6 +261,7 @@ describe("GoogleHealthAdapter", () => {
     );
 
     expect(vital).toBeDefined();
+    expect(vital!.id).toBe("google:users/me/dataTypes/sleep/dataPoints/sleep-cb005");
     expect(vital!.value).toBe(432);
     expect(vital!.unit).toBe("min");
     expect(vital!.details).toMatchObject({

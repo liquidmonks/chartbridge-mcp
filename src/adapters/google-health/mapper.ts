@@ -67,6 +67,7 @@ function durationMinutes(v: unknown): number | undefined {
 
 function stableId(dataType: string, dp: Obj, when: string): string {
   if (typeof dp.name === "string" && dp.name) return `google:${dp.name}`;
+  if (typeof dp.dataPointName === "string" && dp.dataPointName) return `google:${dp.dataPointName}`;
   const h = createHash("sha256").update(`${dataType}|${when}|${JSON.stringify(dp)}`).digest("hex").slice(0, 16);
   return `google:${dataType}:${h}`;
 }

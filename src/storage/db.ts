@@ -212,7 +212,37 @@ export class HealthCache {
     const put = (category: RecordCategory, id: string, value: unknown) =>
       insert.run(prof, id, result.source, category, this.encode(prof, result.source, category, id, value), this.encrypt ? 1 : 0, fetchedAt, expiresAt);
 
+    const incomingSleepIntervals = result.records.vitals
+      .filter((v) => v.type === "sleep" && v.effectiveDate)
+      .map((v) => {
+        const startMs = Date.parse(v.effectiveDate!);
+        const endMs = v.effectiveEnd ? Date.parse(v.effectiveEnd) : startMs + Math.max(1, v.value ?? 60) * 60_000;
+        return { id: v.id, startMs, endMs };
+      })
+      .filter((x) => !Number.isNaN(x.startMs) && !Number.isNaN(x.endMs) && x.endMs > x.startMs);
+
+    const existingSleepToPrune: string[] = [];
+    if (incomingSleepIntervals.length > 0) {
+      const existingVitals = this.list("vital", result.source, prof);
+      for (const ev of existingVitals) {
+        if (ev.type !== "sleep" || !ev.effectiveDate) continue;
+        if (incomingSleepIntervals.some((inc) => inc.id === ev.id)) continue;
+        const evStart = Date.parse(ev.effectiveDate);
+        const evEnd = ev.effectiveEnd ? Date.parse(ev.effectiveEnd) : evStart + Math.max(1, ev.value ?? 60) * 60_000;
+        if (Number.isNaN(evStart) || Number.isNaN(evEnd) || evEnd <= evStart) continue;
+        const overlaps = incomingSleepIntervals.some((inc) => {
+          const overlapMs = Math.min(evEnd, inc.endMs) - Math.max(evStart, inc.startMs);
+          if (overlapMs <= 0) return false;
+          const shorterMs = Math.min(evEnd - evStart, inc.endMs - inc.startMs);
+          return overlapMs >= shorterMs * 0.5;
+        });
+        if (overlaps) existingSleepToPrune.push(ev.id);
+      }
+    }
+
+    const del = this.db.prepare("DELETE FROM records WHERE profile = ? AND source = ? AND category = 'vital' AND id = ?");
     const tx = this.db.transaction(() => {
+      for (const oldId of existingSleepToPrune) del.run(prof, result.source, oldId);
       const r = result.records;
       if (r.patient) put("patient", r.patient.id, r.patient);
       for (const x of r.allergies) put("allergy", x.id, x);
