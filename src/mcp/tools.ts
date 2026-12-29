@@ -635,24 +635,68 @@ export function buildLiveVitalsSnapshot(
   };
 
   const today = localDayKey(now.toISOString());
+  const isRollupVital = (v: (typeof vitals)[number]): boolean => Boolean(v.details?.rollupWindow);
   const vitals = ctx.reader
     .getAll(prof)
     .vitals.filter((v) => v.attribution.source === "google-health" && v.value !== undefined)
-    .sort((a, b) => Date.parse(b.effectiveDate) - Date.parse(a.effectiveDate));
+    .sort((a, b) => {
+      const diff = Date.parse(b.effectiveDate) - Date.parse(a.effectiveDate);
+      if (diff !== 0) return diff;
+      // On exact timestamp ties, prefer an instantaneous raw measurement over a 5-minute rollup average.
+      return Number(isRollupVital(a)) - Number(isRollupVital(b));
+    });
 
   const hrAll = vitals.filter((v) => v.type === "heart-rate");
   const latestHr = hrAll[0];
   const todayHrRaw = hrAll
     .filter((v) => localDayKey(v.effectiveDate) === today)
-    .sort((a, b) => Date.parse(a.effectiveDate) - Date.parse(b.effectiveDate));
+    .sort((a, b) => {
+      const diff = Date.parse(a.effectiveDate) - Date.parse(b.effectiveDate);
+      if (diff !== 0) return diff;
+      return Number(isRollupVital(b)) - Number(isRollupVital(a));
+    });
 
   const hrValues = todayHrRaw.map((v) => v.value!);
+  let hrMin = Infinity;
+  let hrMax = -Infinity;
+  for (const v of todayHrRaw) {
+    const val = v.value!;
+    const low = typeof v.details?.minBpm === "number" ? Math.min(val, v.details.minBpm) : val;
+    const high = typeof v.details?.maxBpm === "number" ? Math.max(val, v.details.maxBpm) : val;
+    if (low < hrMin) hrMin = low;
+    if (high > hrMax) hrMax = high;
+  }
+
+  // Keep up to 120 points spanning the full day (collapsing dense 1-second raw tails into
+  // 5-minute slots while always retaining the first and very latest reading of the day).
+  let chartHrSource = todayHrRaw;
+  if (todayHrRaw.length > 120) {
+    const bySlot = new Map<number, (typeof todayHrRaw)[number]>();
+    for (const v of todayHrRaw) {
+      const ts = Date.parse(v.effectiveDate);
+      const slot = Number.isNaN(ts) ? bySlot.size : Math.floor(ts / 300_000);
+      // Latest item in chronological iteration wins each 5-minute slot (preserving raw reading at the tail).
+      bySlot.set(slot, v);
+    }
+    const slotted = [...bySlot.entries()].sort(([a], [b]) => a - b).map(([, v]) => v);
+    if (slotted.length <= 120) {
+      chartHrSource = slotted;
+    } else {
+      const sampled: typeof todayHrRaw = [];
+      for (let i = 0; i < 120; i++) {
+        const idx = Math.min(slotted.length - 1, Math.round((i / 119) * (slotted.length - 1)));
+        sampled.push(slotted[idx]!);
+      }
+      chartHrSource = sampled;
+    }
+  }
+
   const todayHeartRate = {
     count: hrValues.length,
-    min: hrValues.length ? Math.round(Math.min(...hrValues)) : null,
-    max: hrValues.length ? Math.round(Math.max(...hrValues)) : null,
+    min: hrValues.length ? Math.round(hrMin) : null,
+    max: hrValues.length ? Math.round(hrMax) : null,
     avg: hrValues.length ? Math.round(hrValues.reduce((s, x) => s + x, 0) / hrValues.length) : null,
-    points: todayHrRaw.slice(-120).map((v) => ({ time: v.effectiveDate, value: Math.round(v.value!) })),
+    points: chartHrSource.map((v) => ({ time: v.effectiveDate, value: Math.round(v.value!) })),
   };
 
   const todayStepsRaw = vitals.filter((v) => v.type === "steps" && localDayKey(v.effectiveDate) === today);

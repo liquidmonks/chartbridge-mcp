@@ -195,3 +195,28 @@ export async function syncAllGoogleLive(
   }
   return summaries;
 }
+
+/**
+ * Coalesces concurrent live-sync calls per normalized profile so simultaneous requests
+ * (e.g. page load `fresh=1` racing with `Refresh Live` `force=1`) await the in-flight
+ * sync promise rather than returning early against stale pre-sync cache rows.
+ */
+export function createCoalescedLiveSyncRunner(
+  runner: (profile: string) => Promise<SyncSummary[]>,
+): (profile?: string) => Promise<SyncSummary[]> {
+  const inFlight = new Map<string, Promise<SyncSummary[]>>();
+  return (profile?: string) => {
+    const prof = normalizeProfileId(profile);
+    const active = inFlight.get(prof);
+    if (active) return active;
+    const task = (async () => {
+      try {
+        return await runner(prof);
+      } finally {
+        inFlight.delete(prof);
+      }
+    })();
+    inFlight.set(prof, task);
+    return task;
+  };
+}

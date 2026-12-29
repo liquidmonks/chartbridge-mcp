@@ -119,11 +119,14 @@ export function mapDataPoint(dataType: VitalListDataType, dp: DataPoint, fetched
   let details: Record<string, unknown> | undefined;
 
   switch (dataType) {
-    case "heart-rate":
+    case "heart-rate": {
       value = num(payload, "beatsPerMinute", "bpm");
       unit = "beats/min";
       effectiveDate = sampleTime(payload);
+      const devName = sourceDevice(dp);
+      if (devName) details = { sourceDevice: devName };
       break;
+    }
     case "daily-resting-heart-rate":
       value = num(payload, "beatsPerMinute", "bpm");
       unit = "beats/min";

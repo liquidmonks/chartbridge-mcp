@@ -212,23 +212,34 @@ export class HealthCache {
     const put = (category: RecordCategory, id: string, value: unknown) =>
       insert.run(prof, id, result.source, category, this.encode(prof, result.source, category, id, value), this.encrypt ? 1 : 0, fetchedAt, expiresAt);
 
-    // For each vital type refreshed in this sync, replace stale/un-reconciled rows inside the
-    // newly synced window (>= earliest incoming effectiveDate for that type) while preserving
-    // 100% of older historical rows (< earliest incoming effectiveDate).
-    const minIncomingMsByType = new Map<string, number>();
-    const incomingIdsByType = new Map<string, Set<string>>();
+    // For each vital stream refreshed in this sync (keeping `:rollUp` / `:dailyRollUp` buckets
+    // isolated from raw sample rows), replace stale/un-reconciled rows inside the newly synced
+    // `[minMs, maxMs]` span while preserving both older historical rows (`< minMs`) and any
+    // fresher readings already cached (`> maxMs`) when upstream reconciliation lags.
+    const vitalStreamKey = (v: Vital): string =>
+      `${v.type}|${/:(?:dailyRollUp|rollUp)$/.test(v.attribution?.sourceRef ?? "") ? "rollup" : "raw"}`;
+    const boundsByStream = new Map<string, { minMs: number; maxMs: number }>();
+    const incomingIdsByStream = new Map<string, Set<string>>();
     const incomingSleepIntervals: Array<{ id: string; startMs: number; endMs: number }> = [];
 
     for (const v of result.records.vitals) {
       if (!v.effectiveDate) continue;
       const startMs = Date.parse(v.effectiveDate);
       if (Number.isNaN(startMs)) continue;
-      const prevMin = minIncomingMsByType.get(v.type);
-      if (prevMin === undefined || startMs < prevMin) minIncomingMsByType.set(v.type, startMs);
-      let idSet = incomingIdsByType.get(v.type);
+      const endBoundMs =
+        v.effectiveEnd && !Number.isNaN(Date.parse(v.effectiveEnd)) ? Math.max(startMs, Date.parse(v.effectiveEnd)) : startMs;
+      const sk = vitalStreamKey(v);
+      const prev = boundsByStream.get(sk);
+      if (!prev) {
+        boundsByStream.set(sk, { minMs: startMs, maxMs: endBoundMs });
+      } else {
+        if (startMs < prev.minMs) prev.minMs = startMs;
+        if (endBoundMs > prev.maxMs) prev.maxMs = endBoundMs;
+      }
+      let idSet = incomingIdsByStream.get(sk);
       if (!idSet) {
         idSet = new Set();
-        incomingIdsByType.set(v.type, idSet);
+        incomingIdsByStream.set(sk, idSet);
       }
       idSet.add(v.id);
       if (v.type === "sleep") {
@@ -238,20 +249,21 @@ export class HealthCache {
     }
 
     const staleVitalIdsToPrune: string[] = [];
-    if (minIncomingMsByType.size > 0) {
+    if (boundsByStream.size > 0) {
       const existingVitals = this.list("vital", result.source, prof);
       for (const ev of existingVitals) {
         if (!ev.effectiveDate) continue;
-        const incomingIds = incomingIdsByType.get(ev.type);
-        if (!incomingIds || incomingIds.has(ev.id)) continue;
+        const sk = vitalStreamKey(ev);
+        const incomingIds = incomingIdsByStream.get(sk);
+        if (incomingIds?.has(ev.id)) continue;
         const evStart = Date.parse(ev.effectiveDate);
         if (Number.isNaN(evStart)) continue;
-        const minMs = minIncomingMsByType.get(ev.type)!;
-        if (evStart >= minMs) {
+        const bounds = boundsByStream.get(sk);
+        if (incomingIds && bounds && evStart >= bounds.minMs && evStart <= bounds.maxMs) {
           staleVitalIdsToPrune.push(ev.id);
           continue;
         }
-        if (ev.type === "sleep" && incomingSleepIntervals.length > 0) {
+        if (ev.type === "sleep" && incomingSleepIntervals.length > 0 && !incomingIdsByStream.get("sleep|raw")?.has(ev.id)) {
           const evEnd = ev.effectiveEnd ? Date.parse(ev.effectiveEnd) : evStart + Math.max(1, ev.value ?? 60) * 60_000;
           if (!Number.isNaN(evEnd) && evEnd > evStart) {
             const overlaps = incomingSleepIntervals.some((inc) => {

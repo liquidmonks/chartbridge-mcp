@@ -261,7 +261,6 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
       radial-gradient(880px circle at 6% 0%, var(--bg-accent-1), transparent 55%),
       radial-gradient(740px circle at 95% 10%, var(--bg-accent-2), transparent 55%),
       var(--bg);
-    background-attachment: fixed;
     transition: background-color 0.2s, color 0.2s;
   }
   .num { font-variant-numeric: tabular-nums; }
@@ -508,21 +507,34 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
   .clickable { cursor: pointer; }
   .clickable:hover { border-color: var(--sage); }
   .inspect-hint { font-size: 11px; color: var(--sage); font-weight: 600; opacity: 0.85; }
-  .modal-backdrop {
-    position: fixed; inset: 0; z-index: 60; background: rgba(15, 13, 11, 0.62);
-    backdrop-filter: blur(6px); display: flex; align-items: center; justify-content: center; padding: 18px;
-  }
-  .modal-backdrop.hidden { display: none; }
-  .modal {
-    width: 100%; max-width: 780px; max-height: 88vh; overflow-y: auto;
+  dialog.detail-dialog {
+    width: min(780px, calc(100vw - 32px)); max-width: 780px; max-height: 88vh;
+    margin: auto; padding: 0; color: var(--text);
     background: var(--surface); border: 1px solid var(--border-strong); border-radius: 22px;
-    padding: 24px; box-shadow: 0 28px 70px rgba(0, 0, 0, 0.45);
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.42);
+  }
+  dialog.detail-dialog[open] {
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  dialog.detail-dialog:modal {
+    overscroll-behavior: contain;
+  }
+  dialog.detail-dialog::backdrop {
+    overflow: hidden; overscroll-behavior: contain; background: rgba(15, 13, 11, 0.68);
+  }
+  body:has(dialog.detail-dialog[open]) .pulse,
+  body:has(dialog.detail-dialog[open]) .heart-beat {
+    animation-play-state: paused;
   }
   .modal-head {
-    display: flex; align-items: center; justify-content: space-between; gap: 12px;
-    padding-bottom: 14px; border-bottom: 1px solid var(--border); margin-bottom: 16px;
+    flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 20px 24px 14px; border-bottom: 1px solid var(--border); background: var(--surface);
   }
   .modal-head h3 { margin: 0; font-size: 19px; font-weight: 700; }
+  .modal-body {
+    flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch; padding: 16px 24px 24px;
+  }
   .stage-bar {
     display: flex; height: 14px; border-radius: 999px; overflow: hidden;
     background: var(--ring-track); margin: 10px 0 8px;
@@ -530,6 +542,9 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
   .session-card {
     background: var(--surface-2); border: 1px solid var(--border); border-radius: 15px;
     padding: 15px; margin-bottom: 12px;
+  }
+  .session-card:nth-child(n + 5) {
+    content-visibility: auto; contain-intrinsic-size: auto 180px;
   }
   .session-top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px; }
   .session-metrics { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
@@ -624,7 +639,7 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
 
     <div class="section-bar">
       <h2>Historical Trends</h2>
-      <div class="range-group">
+      <div class="range-group" id="overview-range-group">
         <button class="range-btn" data-days="7">7d</button>
         <button class="range-btn active" data-days="30">30d</button>
         <button class="range-btn" data-days="90">90d</button>
@@ -782,27 +797,25 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
   </div>
 </div>
 
-<div class="modal-backdrop hidden" id="detail-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="detail-modal-title">
-  <div class="modal">
-    <div class="modal-head">
-      <div>
-        <h3 id="detail-modal-title">Metric Details</h3>
-        <div class="card-date" id="detail-modal-sub">Loading granular readings...</div>
-      </div>
-      <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-        <div class="range-group" id="detail-range-group">
-          <button class="range-btn" data-dhours="2">2h</button>
-          <button class="range-btn" data-dhours="6">6h</button>
-          <button class="range-btn active" data-dhours="24">24h</button>
-          <button class="range-btn" data-dhours="168">7d</button>
-          <button class="range-btn" data-dhours="720">30d</button>
-        </div>
-        <button id="detail-modal-close">Close</button>
-      </div>
+<dialog class="detail-dialog" id="detail-modal" aria-labelledby="detail-modal-title">
+  <div class="modal-head">
+    <div>
+      <h3 id="detail-modal-title">Metric Details</h3>
+      <div class="card-date" id="detail-modal-sub">Loading granular readings...</div>
     </div>
-    <div id="detail-modal-body"><div class="empty">Loading...</div></div>
+    <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+      <div class="range-group" id="detail-range-group">
+        <button type="button" class="range-btn" data-dhours="2">2h</button>
+        <button type="button" class="range-btn" data-dhours="6">6h</button>
+        <button type="button" class="range-btn active" data-dhours="24">24h</button>
+        <button type="button" class="range-btn" data-dhours="168">7d</button>
+        <button type="button" class="range-btn" data-dhours="720">30d</button>
+      </div>
+      <button type="button" id="detail-modal-close">Close</button>
+    </div>
   </div>
-</div>
+  <div class="modal-body" id="detail-modal-body"><div class="empty">Loading...</div></div>
+</dialog>
 
 <script>
 (function () {
@@ -810,6 +823,26 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
   let currentProfile = "default";
   let profilesList = [];
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+  const numFmt1 = typeof Intl !== "undefined" ? new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }) : null;
+  const intFmt = typeof Intl !== "undefined" ? new Intl.NumberFormat() : null;
+  const shortTimeFmt = typeof Intl !== "undefined" ? new Intl.DateTimeFormat([], { hour: "numeric", minute: "2-digit" }) : null;
+  const detailTimeFmt = typeof Intl !== "undefined" ? new Intl.DateTimeFormat([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : null;
+
+  function safeStorageGet(key) {
+    try { return localStorage.getItem(key); } catch { return null; }
+  }
+  function safeStorageSet(key, val) {
+    try { localStorage.setItem(key, val); } catch {}
+  }
+  function syncProfileUrl(profileId) {
+    try {
+      const u = new URL(location.href);
+      if (profileId && profileId !== "default") u.searchParams.set("profile", profileId);
+      else u.searchParams.delete("profile");
+      history.replaceState(null, "", u.pathname + u.search + u.hash);
+    } catch {}
+  }
 
   function profileQs(prefix) {
     return currentProfile && currentProfile !== "default"
@@ -850,7 +883,8 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
         const next = btn.dataset.profileId || "default";
         if (next === currentProfile) return;
         currentProfile = next;
-        try { localStorage.setItem("cb_profile", currentProfile); } catch {}
+        safeStorageSet("cb_profile", currentProfile);
+        syncProfileUrl(currentProfile);
         renderProfileSwitcher();
         updateDisconnectedBanner();
         const searchEl = document.getElementById("search-input");
@@ -865,9 +899,9 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
   async function loadProfiles() {
     try {
       const urlProfile = new URLSearchParams(location.search).get("profile");
-      const savedProfile = localStorage.getItem("cb_profile");
+      const savedProfile = safeStorageGet("cb_profile");
       const desired = (urlProfile || savedProfile || "default").trim().toLowerCase();
-      const res = await fetch("/api/profiles");
+      const res = await fetch("/api/profiles", { cache: "no-store" });
       if (res.ok) {
         const data = await res.json();
         profilesList = Array.isArray(data.profiles) ? data.profiles : [];
@@ -876,6 +910,8 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
         } else {
           currentProfile = "default";
         }
+        safeStorageSet("cb_profile", currentProfile);
+        syncProfileUrl(currentProfile);
         renderProfileSwitcher();
         updateDisconnectedBanner();
       }
@@ -892,9 +928,9 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
       document.documentElement.removeAttribute("data-theme");
       themeBtn.textContent = "Dark Mode";
     }
-    try { localStorage.setItem("cb_theme", t); } catch {}
+    safeStorageSet("cb_theme", t);
   }
-  try { applyTheme(localStorage.getItem("cb_theme") || "light"); } catch { applyTheme("light"); }
+  applyTheme(safeStorageGet("cb_theme") || "light");
   themeBtn.addEventListener("click", () => {
     const isDark = document.documentElement.getAttribute("data-theme") === "dark";
     applyTheme(isDark ? "light" : "dark");
@@ -937,7 +973,12 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
       const m = Math.round(v % 60);
       return h + "h " + m + "m";
     }
-    return Number(v).toLocaleString(undefined, { maximumFractionDigits: 1 });
+    const n = Number(v);
+    return numFmt1 ? numFmt1.format(n) : String(Math.round(n * 10) / 10);
+  }
+  function fmtInt(v) {
+    const n = Number(v || 0);
+    return intFmt ? intFmt.format(n) : String(Math.round(n));
   }
 
   function timeAgo(iso) {
@@ -1053,7 +1094,7 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
   async function loadLive(mode) {
     const tz = new Date().getTimezoneOffset();
     const qs = (mode === "force" ? "&force=1" : mode === "fresh" ? "&fresh=1" : "") + profileQs("&");
-    const res = await fetch("/api/live?tzOffsetMinutes=" + encodeURIComponent(tz) + qs);
+    const res = await fetch("/api/live?tzOffsetMinutes=" + encodeURIComponent(tz) + qs, { cache: "no-store" });
     if (!res.ok) return;
     const d = await res.json();
 
@@ -1062,7 +1103,11 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
     const hrPills = document.getElementById("live-hr-pills");
     if (d.latestHeartRate) {
       hrEl.innerHTML = esc(d.latestHeartRate.value) + '<span>bpm</span>';
-      hrSub.textContent = "Recorded " + timeAgo(d.latestHeartRate.timestamp) + " (" + new Date(d.latestHeartRate.timestamp).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) + ")";
+      const hrDate = new Date(d.latestHeartRate.timestamp);
+      const hrClock = !Number.isNaN(hrDate.getTime())
+        ? (shortTimeFmt ? shortTimeFmt.format(hrDate) : hrDate.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }))
+        : d.latestHeartRate.timestamp;
+      hrSub.textContent = "Recorded " + timeAgo(d.latestHeartRate.timestamp) + " (" + hrClock + ")";
     } else {
       hrEl.innerHTML = '—<span>bpm</span>';
       hrSub.textContent = "No heart rate readings cached yet.";
@@ -1080,8 +1125,8 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
 
     const stepsTotal = d.todaySteps ? d.todaySteps.total : 0;
     const stepsGoal = d.todaySteps ? d.todaySteps.goal : 10000;
-    document.getElementById("live-steps").innerHTML = esc(Number(stepsTotal).toLocaleString()) + '<span>steps</span>';
-    document.getElementById("live-steps-sub").textContent = Math.round((stepsTotal / Math.max(stepsGoal, 1)) * 100) + "% of " + Number(stepsGoal).toLocaleString() + " goal · " + d.today;
+    document.getElementById("live-steps").innerHTML = esc(fmtInt(stepsTotal)) + '<span>steps</span>';
+    document.getElementById("live-steps-sub").textContent = Math.round((stepsTotal / Math.max(stepsGoal, 1)) * 100) + "% of " + fmtInt(stepsGoal) + " goal · " + d.today;
     document.getElementById("live-steps-ring").innerHTML = activityRingsSvg(stepsTotal, d.todayActiveMinutes, d.todayCalories);
     document.getElementById("live-ring-legend").innerHTML =
       '<span><span class="ring-dot" style="background:#1f7a5c"></span>Steps ' + Math.round((stepsTotal / 10000) * 100) + '%</span>' +
@@ -1120,7 +1165,7 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
   }
 
   async function loadOverview() {
-    const res = await fetch("/api/overview?days=" + currentDays + profileQs("&"));
+    const res = await fetch("/api/overview?days=" + currentDays + profileQs("&"), { cache: "no-store" });
     if (!res.ok) return;
     const data = await res.json();
     const grid = document.getElementById("google-grid");
@@ -1146,7 +1191,7 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
   }
 
   async function loadRecords() {
-    const res = await fetch("/api/records" + profileQs("?"));
+    const res = await fetch("/api/records" + profileQs("?"), { cache: "no-store" });
     if (!res.ok) return;
     const data = await res.json();
     updatePills(data.syncStates);
@@ -1235,12 +1280,15 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
     });
   });
 
-  document.querySelectorAll(".range-btn").forEach((btn) => {
+  document.querySelectorAll("#overview-range-group .range-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
-      document.querySelectorAll(".range-btn").forEach((b) => b.classList.remove("active"));
+      document.querySelectorAll("#overview-range-group .range-btn").forEach((b) => b.classList.remove("active"));
       btn.classList.add("active");
-      currentDays = Number(btn.dataset.days);
-      loadOverview();
+      const nextDays = Number(btn.dataset.days);
+      if (Number.isFinite(nextDays) && nextDays > 0) {
+        currentDays = nextDays;
+        loadOverview();
+      }
     });
   });
 
@@ -1269,7 +1317,7 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
       return;
     }
     searchTimer = setTimeout(async () => {
-      const res = await fetch("/api/search?q=" + encodeURIComponent(q) + profileQs("&"));
+      const res = await fetch("/api/search?q=" + encodeURIComponent(q) + profileQs("&"), { cache: "no-store" });
       if (!res.ok) return;
       const data = await res.json();
       if (!data.items || data.items.length === 0) {
@@ -1305,7 +1353,7 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
     syncBtn.disabled = true;
     status.textContent = "Full sync...";
     try {
-      const res = await fetch("/api/sync" + profileQs("?"), { method: "POST" });
+      const res = await fetch("/api/sync" + profileQs("?"), { method: "POST", cache: "no-store" });
       const data = await res.json();
       if (!res.ok) {
         status.textContent = data.error || "Sync unavailable";
@@ -1321,19 +1369,21 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
     }
   });
 
-  /* Granular Detail Modal (click any Heart Rate, Steps, Sleep, Exercise, or Trend card) */
-  const modalBackdrop = document.getElementById("detail-modal-backdrop");
+  /* Granular Detail Modal (native top-layer <dialog> — click any Heart Rate, Steps, Sleep, Exercise, or Trend card) */
+  const detailDialog = document.getElementById("detail-modal");
   const modalTitle = document.getElementById("detail-modal-title");
   const modalSub = document.getElementById("detail-modal-sub");
   const modalBody = document.getElementById("detail-modal-body");
   let activeDetailType = null;
   let activeDetailHours = 24;
+  let detailReqSeq = 0;
+  let detailAbort = null;
 
   function fmtTime(iso) {
     if (!iso) return "—";
     const d = new Date(iso);
     if (Number.isNaN(d.getTime())) return iso;
-    return d.toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+    return detailTimeFmt ? detailTimeFmt.format(d) : d.toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
   }
 
   function renderSleepDetails(items) {
@@ -1365,7 +1415,7 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
         : (restorativeMin && minutesAsleep > 0 ? Math.min(100, Math.round((restorativeMin / minutesAsleep) * 100)) : null);
       const timeToRestorative = typeof det.timeToFirstDeepOrRemMinutes === "number" ? det.timeToFirstDeepOrRemMinutes : null;
       const awakeEvents = Array.isArray(det.stages)
-        ? det.stages.filter((x) => x.type === "AWAKE").map((x) => fmtTime(x.startTime) + " (" + x.minutes + "m)")
+        ? det.stages.filter((x) => x.type === "AWAKE").slice(0, 10).map((x) => fmtTime(x.startTime) + " (" + x.minutes + "m)")
         : [];
 
       const durationPills = [
@@ -1418,7 +1468,7 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
         : '<div class="empty" style="padding:4px 0 0;">Stage breakdown not included in this sleep log (run Full Sync to refresh).</div>';
 
       const awakeHtml = awakeEvents.length > 0
-        ? '<div class="awake-list"><strong>Full awake moments (' + fullAwakenings + '):</strong> ' + esc(awakeEvents.slice(0, 10).join(" · ")) + '</div>'
+        ? '<div class="awake-list"><strong>Full awake moments (' + fullAwakenings + '):</strong> ' + esc(awakeEvents.join(" · ")) + '</div>'
         : "";
       const badgeTxt = fmtNum(s.value, "min") + " asleep" + (eff !== null ? " · " + eff + "% efficiency" : "") + " · " + fullAwakenings + "x awake";
       return '<div class="session-card">' +
@@ -1447,7 +1497,7 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
         det.avgHeartRate !== undefined ? '<span class="stat-pill">Avg HR: ' + esc(Math.round(det.avgHeartRate)) + ' bpm</span>' : "",
         det.maxHeartRate !== undefined ? '<span class="stat-pill">Max HR: ' + esc(Math.round(det.maxHeartRate)) + ' bpm</span>' : "",
         det.distanceMeters !== undefined ? '<span class="stat-pill">Distance: ' + esc(fmtNum(det.distanceMeters, "m")) + ' m</span>' : "",
-        det.steps !== undefined ? '<span class="stat-pill">Steps: ' + esc(Number(det.steps).toLocaleString()) + '</span>' : "",
+        det.steps !== undefined ? '<span class="stat-pill">Steps: ' + esc(fmtInt(det.steps)) + '</span>' : "",
         det.activeZoneMinutes !== undefined ? '<span class="stat-pill">Active Zone: ' + esc(Math.round(det.activeZoneMinutes)) + ' min</span>' : "",
         typeof det.sourceDevice === "string" && det.sourceDevice ? '<span class="stat-pill"><strong>Source:</strong> ' + esc(det.sourceDevice) + '</span>' : "",
       ].filter(Boolean).join("");
@@ -1484,21 +1534,48 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
 
   async function loadDetailData() {
     if (!activeDetailType) return;
+    const reqId = ++detailReqSeq;
+    if (detailAbort) {
+      try { detailAbort.abort(); } catch {}
+    }
+    detailAbort = typeof AbortController !== "undefined" ? new AbortController() : null;
+    modalBody.scrollTop = 0;
     modalBody.innerHTML = '<div class="empty">Loading granular readings...</div>';
     const bucket = activeDetailType === "heart-rate" || activeDetailType === "steps"
       ? (activeDetailHours <= 2 ? 5 : activeDetailHours <= 24 ? 15 : activeDetailHours <= 168 ? 60 : 1440)
       : undefined;
     const qs = "type=" + encodeURIComponent(activeDetailType) + "&hours=" + activeDetailHours + (bucket ? "&bucketMinutes=" + bucket : "") + profileQs("&");
-    const res = await fetch("/api/detail?" + qs);
+    let res;
+    try {
+      res = await fetch("/api/detail?" + qs, {
+        cache: "no-store",
+        signal: detailAbort ? detailAbort.signal : undefined,
+      });
+    } catch (err) {
+      if (err && err.name === "AbortError") return;
+      if (reqId === detailReqSeq) modalBody.innerHTML = '<div class="empty">Could not load detailed readings.</div>';
+      return;
+    }
+    if (reqId !== detailReqSeq) return;
     if (!res.ok) {
       modalBody.innerHTML = '<div class="empty">Could not load detailed readings.</div>';
       return;
     }
     const data = await res.json();
+    if (reqId !== detailReqSeq) return;
     modalSub.textContent = (data.totalMatching || 0) + " cached reading(s) in the last " + (activeDetailHours >= 48 ? Math.round(activeDetailHours / 24) + " days" : activeDetailHours + " hours");
     if (activeDetailType === "sleep") modalBody.innerHTML = renderSleepDetails(data.items);
     else if (activeDetailType === "exercise") modalBody.innerHTML = renderExerciseDetails(data.items);
     else modalBody.innerHTML = renderGenericDetails(data);
+    modalBody.scrollTop = 0;
+  }
+
+  function closeDetailModal() {
+    if (detailAbort) {
+      try { detailAbort.abort(); } catch {}
+      detailAbort = null;
+    }
+    if (detailDialog && detailDialog.open) detailDialog.close();
   }
 
   function openDetailModal(type, title) {
@@ -1508,12 +1585,13 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
     document.querySelectorAll("#detail-range-group .range-btn").forEach((b) => {
       b.classList.toggle("active", Number(b.dataset.dhours) === activeDetailHours);
     });
-    modalBackdrop.classList.remove("hidden");
+    if (detailDialog && !detailDialog.open) detailDialog.showModal();
     void loadDetailData();
   }
 
   document.addEventListener("click", (e) => {
-    const card = e.target.closest("[data-detail-type]");
+    const target = e.target instanceof Element ? e.target : null;
+    const card = target ? target.closest("[data-detail-type]") : null;
     if (card) {
       openDetailModal(card.dataset.detailType, card.dataset.detailTitle);
     }
@@ -1526,10 +1604,21 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
       void loadDetailData();
     });
   });
-  document.getElementById("detail-modal-close").addEventListener("click", () => modalBackdrop.classList.add("hidden"));
-  modalBackdrop.addEventListener("click", (e) => {
-    if (e.target === modalBackdrop) modalBackdrop.classList.add("hidden");
-  });
+  document.getElementById("detail-modal-close").addEventListener("click", closeDetailModal);
+  if (detailDialog) {
+    const isOutsideDialog = (e) => {
+      const r = detailDialog.getBoundingClientRect();
+      return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+    };
+    let pressedOutside = false;
+    detailDialog.addEventListener("pointerdown", (e) => {
+      pressedOutside = isOutsideDialog(e);
+    });
+    detailDialog.addEventListener("pointerup", (e) => {
+      if (pressedOutside && isOutsideDialog(e)) closeDetailModal();
+      pressedOutside = false;
+    });
+  }
 
   /* On-demand fresh load on open — zero wasteful background polling */
   loadProfiles().then(() => Promise.all([loadLive("fresh"), loadOverview(), loadRecords()]));

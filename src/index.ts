@@ -25,7 +25,7 @@ import {
 import { DEFAULT_PROFILE_ID, mergeProfiles, normalizeProfileId } from "./profiles.js";
 import { resolveVaultKey } from "./security/vault-key.js";
 import { HealthCache } from "./storage/db.js";
-import { buildAdapters, syncAll, syncAllGoogleLive, syncGoogleLive } from "./sync/sync.js";
+import { buildAdapters, createCoalescedLiveSyncRunner, syncAll, syncAllGoogleLive, syncGoogleLive } from "./sync/sync.js";
 import { startHttp, startStdio, type ProfileStatus } from "./mcp/server.js";
 
 const USAGE = `ChartBridge MCP (by Liquid Monks) — local-first, read-only health records MCP server
@@ -231,18 +231,10 @@ async function main(argv: string[]): Promise<void> {
         if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error("Invalid --port");
         const extraAllowedHosts = config.publicHost ? [config.publicHost] : [];
         const extraAllowedOrigins = config.publicHost ? [`https://${config.publicHost}`, `http://${config.publicHost}`] : [];
-        const syncInFlight = new Set<string>();
-        const runLiveSync = async (profile?: string) => {
-          const prof = normalizeProfileId(profile);
-          if (syncInFlight.has(prof)) return [];
-          syncInFlight.add(prof);
-          try {
-            const s = await syncGoogleLive(config, store, cache, log, undefined, prof);
-            return s ? [s] : [];
-          } finally {
-            syncInFlight.delete(prof);
-          }
-        };
+        const runLiveSync = createCoalescedLiveSyncRunner(async (prof) => {
+          const s = await syncGoogleLive(config, store, cache, log, undefined, prof);
+          return s ? [s] : [];
+        });
         const getProfiles = async (): Promise<ProfileStatus[]> => {
           const keys = await store.list();
           const connectedSet = new Set(keys);
