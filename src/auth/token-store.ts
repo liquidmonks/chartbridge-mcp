@@ -14,7 +14,7 @@ import { DynamicClientSchema } from "./dcr.js";
 import { DEFAULT_PROFILE_ID, normalizeProfileId } from "../profiles.js";
 import type { StoredTokenSet } from "./oauth.js";
 
-export type BaseProviderId = "epic-fhir" | "google-health";
+export type BaseProviderId = "epic-fhir" | "google-health" | "google-calendar";
 export type ProviderId = BaseProviderId | `${BaseProviderId}:${string}`;
 
 /**

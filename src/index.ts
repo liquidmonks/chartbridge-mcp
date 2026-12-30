@@ -15,13 +15,14 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { loadConfig, loadDotEnv, type AppConfig } from "./config.js";
 import { createLogger, type Logger } from "./logger.js";
-import { loginEpic, loginGoogle, renewAccessToken, renewalMode } from "./auth/flows.js";
+import { accessTokenProvider, loginEpic, loginGoogle, loginGoogleCalendar, renewAccessToken, renewalMode } from "./auth/flows.js";
 import {
   EncryptedFileTokenStore,
   parseTokenKey,
   providerTokenKey,
   type BaseProviderId,
 } from "./auth/token-store.js";
+import { buildDailyHealthBrief, upsertCalendarBriefEvent } from "./calendar/brief.js";
 import { DEFAULT_PROFILE_ID, mergeProfiles, normalizeProfileId } from "./profiles.js";
 import { resolveVaultKey } from "./security/vault-key.js";
 import { HealthCache } from "./storage/db.js";
@@ -34,13 +35,15 @@ Usage:
   chartbridge-mcp [serve] [--stdio | --http] [--host 127.0.0.1] [--port 3333]
                           [--sync-on-start] [--allow-non-loopback]
   chartbridge-mcp dashboard              Open local web dashboard + HTTP MCP endpoint on 127.0.0.1
-  chartbridge-mcp auth <epic|google> [--profile <id>] [--login-hint <email>]
+  chartbridge-mcp auth <epic|google|calendar> [--profile <id>] [--login-hint <email>]
                                          Connect a data source (OAuth 2.0 + PKCE)
   chartbridge-mcp sync [--profile <id>]  Refresh the local encrypted cache (default: all profiles)
+  chartbridge-mcp sync-calendar [--profile <id>]
+                                         Upsert private Google Calendar Daily Health Brief (opt-in)
   chartbridge-mcp status                 Show configured/connected profiles and last sync
-  chartbridge-mcp renew <epic|google> [--profile <id>]
+  chartbridge-mcp renew <epic|google|calendar> [--profile <id>]
                                          Renew access now (checks lasting access works)
-  chartbridge-mcp logout [epic|google|all] [--profile <id>]
+  chartbridge-mcp logout [epic|google|calendar|all] [--profile <id>]
                                          Delete stored tokens (and cached data)
 
 Not a medical device. Not a HIPAA-covered cloud service. Data stays on this machine.
@@ -51,8 +54,42 @@ const say = (msg: string) => process.stderr.write(msg + "\n");
 function providerFromArg(arg: string | undefined): BaseProviderId | "all" {
   if (arg === "epic") return "epic-fhir";
   if (arg === "google") return "google-health";
+  if (arg === "calendar") return "google-calendar";
   if (arg === "all" || arg === undefined) return "all";
-  throw new Error(`Unknown source "${arg}" (expected epic, google, or all)`);
+  throw new Error(`Unknown source "${arg}" (expected epic, google, calendar, or all)`);
+}
+
+async function syncCalendarBriefs(
+  config: AppConfig,
+  store: EncryptedFileTokenStore,
+  cache: HealthCache,
+  requestedProfile?: string,
+): Promise<void> {
+  if (!config.google) return;
+  const keys = (await store.list()).filter((k) => parseTokenKey(k).provider === "google-calendar");
+  const targetKeys =
+    requestedProfile !== undefined ? keys.filter((k) => parseTokenKey(k).profile === requestedProfile) : keys;
+  const profileMap = new Map(config.profiles.map((p) => [p.id, p.label]));
+  for (const key of targetKeys) {
+    const { profile } = parseTokenKey(key);
+    try {
+      const brief = buildDailyHealthBrief(cache, {
+        profile,
+        profileLabel: profileMap.get(profile),
+        timeZone: config.calendarBrief.timeZone,
+      });
+      const res = await upsertCalendarBriefEvent({
+        getAccessToken: accessTokenProvider(key, store, config.google),
+        calendarId: config.calendarBrief.calendarId,
+        brief,
+      });
+      const tag = profile === DEFAULT_PROFILE_ID ? "google-calendar" : `google-calendar [${profile}]`;
+      say(`${tag}: ${res.action} private daily brief for ${brief.dateYmd}`);
+    } catch (err) {
+      const tag = profile === DEFAULT_PROFILE_ID ? "google-calendar" : `google-calendar [${profile}]`;
+      say(`${tag}: failed — ${err instanceof Error ? err.message : "unknown error"}`);
+    }
+  }
 }
 
 function openContext(config: AppConfig) {
@@ -102,7 +139,7 @@ async function main(argv: string[]): Promise<void> {
       const { store, cache } = openContext(config);
       cache.close();
       const onAuthorizeUrl = (url: string) =>
-        say(`\nOpen this URL in your browser to sign in and approve read-only access:\n\n  ${url}\n\nWaiting for the redirect on the loopback callback...`);
+        say(`\nOpen this URL in your browser to sign in and approve access:\n\n  ${url}\n\nWaiting for the redirect on the loopback callback...`);
       if (provider === "epic-fhir") {
         if (!config.epic) throw new Error("Set EPIC_FHIR_BASE_URL and EPIC_CLIENT_ID (see .env.example)");
         const r = await loginEpic(config.epic, { store, onAuthorizeUrl, profile });
@@ -116,8 +153,17 @@ async function main(argv: string[]): Promise<void> {
           loginHint: values["login-hint"],
         });
         reportLogin(r.scopeCheck.missing, r.warnings, `Google Health (${profile})`, r.hasRefreshToken || r.hasDynamicClient, profile);
+      } else if (provider === "google-calendar") {
+        if (!config.google) throw new Error("Set GOOGLE_CLIENT_ID (and GOOGLE_CLIENT_SECRET for Desktop clients)");
+        const r = await loginGoogleCalendar(config.google, {
+          store,
+          onAuthorizeUrl,
+          profile,
+          loginHint: values["login-hint"],
+        });
+        reportLogin(r.scopeCheck.missing, r.warnings, `Google Calendar Brief (${profile})`, r.hasRefreshToken, profile);
       } else {
-        throw new Error("Specify a source: chartbridge-mcp auth epic | google");
+        throw new Error("Specify a source: chartbridge-mcp auth epic | google | calendar");
       }
       return;
     }
@@ -137,6 +183,28 @@ async function main(argv: string[]): Promise<void> {
           say(`${label}: ${s.ok ? "ok" : `failed — ${s.error}`}${s.counts ? ` ${JSON.stringify(s.counts)}` : ""}`);
           for (const w of s.warnings) say(`  warning: ${w}`);
         }
+        if (config.calendarBrief.enabled) {
+          await syncCalendarBriefs(config, store, cache, requestedProfile);
+        }
+      } finally {
+        cache.close();
+      }
+      return;
+    }
+
+    case "sync-calendar": {
+      if (!config.calendarBrief.enabled) {
+        say("Calendar Daily Health Brief is opt-in. Set CHARTBRIDGE_CALENDAR_BRIEF_ENABLED=true to enable.");
+        return;
+      }
+      const { store, cache } = openContext(config);
+      try {
+        const keys = (await store.list()).filter((k) => parseTokenKey(k).provider === "google-calendar");
+        if (keys.length === 0) {
+          say("No Google Calendar brief token stored. Run `chartbridge-mcp auth calendar` first.");
+          return;
+        }
+        await syncCalendarBriefs(config, store, cache, requestedProfile);
       } finally {
         cache.close();
       }
@@ -148,7 +216,9 @@ async function main(argv: string[]): Promise<void> {
       try {
         say(`Data directory: ${config.dataDir}`);
         say(`Cache encryption: ${config.cacheEncryption ? "on (AES-256-GCM)" : "OFF"}`);
-        say(`Epic configured: ${config.epic ? "yes" : "no"}; Google Health configured: ${config.google ? "yes" : "no"}`);
+        say(
+          `Epic configured: ${config.epic ? "yes" : "no"}; Google Health configured: ${config.google ? "yes" : "no"}; Calendar brief: ${config.calendarBrief.enabled ? "enabled" : "off"}`,
+        );
         const keys = await store.list();
         const discovered = [...keys.map((k) => parseTokenKey(k).profile), ...cache.listProfiles()];
         const profiles = mergeProfiles(config.profiles, discovered);
@@ -171,7 +241,7 @@ async function main(argv: string[]): Promise<void> {
 
     case "renew": {
       const base = providerFromArg(sub);
-      if (base === "all") throw new Error("Specify a source: chartbridge-mcp renew epic | google");
+      if (base === "all") throw new Error("Specify a source: chartbridge-mcp renew epic | google | calendar");
       const profile = requestedProfile ?? DEFAULT_PROFILE_ID;
       const tokenKey = providerTokenKey(base, profile);
       const client = base === "epic-fhir" ? config.epic : config.google;
@@ -202,8 +272,8 @@ async function main(argv: string[]): Promise<void> {
           const profile = requestedProfile ?? DEFAULT_PROFILE_ID;
           const tokenKey = providerTokenKey(base, profile);
           await store.delete(tokenKey);
-          cache.clear(base, profile);
-          say(`Deleted stored tokens and cached records for ${tokenKey}.`);
+          if (base !== "google-calendar") cache.clear(base, profile);
+          say(`Deleted stored tokens${base === "google-calendar" ? "" : " and cached records"} for ${tokenKey}.`);
         }
       } finally {
         cache.close();

@@ -779,6 +779,20 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
     </div>
 
     <div class="panel">
+      <h3>Use with Gemini (Phone, Tablet &amp; Web) &amp; Google Home</h3>
+      <div class="feature-grid">
+        <div class="feature-card">
+          <h4>Gemini Web &amp; Mobile (Live MCP)</h4>
+          <p>Open <strong>gemini.google.com</strong> &rarr; <strong>Settings</strong> &rarr; <strong>Connected Apps</strong> &rarr; <strong>Custom apps</strong> &rarr; <strong>Add a custom app</strong>, and paste your private MCP URL (shown above). Once linked on the web, it works across both Gemini Web and the Gemini mobile app&mdash;just type or say <strong>@ChartBridge how did I sleep last night?</strong> with zero health data copied to Google&#39;s cloud.</p>
+        </div>
+        <div class="feature-card">
+          <h4>Google Home Speakers &amp; Nest Hub</h4>
+          <p>Because Google Home speakers do not yet support Custom MCP apps, ChartBridge includes an optional, strictly private <strong>Daily Health Brief</strong> Google Calendar event (wearable sleep/vitals summary only, zero clinical records, free/silent/non-shared). When enabled, say <strong>&ldquo;Hey Google, what&#39;s on my calendar today?&rdquo;</strong> from any Nest Hub or Google Home speaker.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
       <h3>Try Asking Your AI Assistant These Questions</h3>
       <p style="color:var(--muted); font-size:13px; margin:0 0 8px;">Once connected, just speak or type any of these in Gemini, Claude, ChatGPT, or Grok:</p>
       <div class="prompt-chips">

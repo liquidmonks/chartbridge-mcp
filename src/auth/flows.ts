@@ -209,10 +209,59 @@ export async function loginGoogle(cfg: GoogleConfig, deps: LoginDeps): Promise<L
   }
 }
 
+/**
+ * Authorize opt-in Google Calendar access (minimal `calendar.events` scope only) to upsert
+ * a private, non-shared "Daily Health Brief" event for Google Home / Nest Hub voice queries.
+ */
+export async function loginGoogleCalendar(cfg: GoogleConfig, deps: LoginDeps): Promise<LoginResult> {
+  const { GOOGLE_CALENDAR_BRIEF_SCOPE } = await import("../calendar/brief.js");
+  const profile = normalizeProfileId(deps.profile);
+  const tokenKey = providerTokenKey("google-calendar", profile);
+  const scopes = [GOOGLE_CALENDAR_BRIEF_SCOPE];
+  const pkce = createPkcePair();
+  const listener = await startCallbackListener(cfg.redirectUri, pkce.state, { timeoutMs: deps.timeoutMs });
+  try {
+    const extraParams: Record<string, string> = { access_type: "offline", prompt: "consent" };
+    if (deps.loginHint) extraParams.login_hint = deps.loginHint;
+    deps.onAuthorizeUrl(
+      buildAuthorizationUrl({
+        authorizationEndpoint: GOOGLE_AUTH_ENDPOINT,
+        clientId: cfg.clientId,
+        redirectUri: cfg.redirectUri,
+        scopes,
+        pkce,
+        extraParams,
+      }),
+    );
+    const { code } = await listener.result;
+    const res = await exchangeAuthorizationCode({
+      tokenEndpoint: GOOGLE_TOKEN_ENDPOINT,
+      clientId: cfg.clientId,
+      clientSecret: cfg.clientSecret,
+      redirectUri: cfg.redirectUri,
+      code,
+      codeVerifier: pkce.codeVerifier,
+      fetchImpl: deps.fetchImpl,
+    });
+    const tokens: StoredTokenSet = { ...toStoredTokenSet(res, scopes), tokenEndpoint: GOOGLE_TOKEN_ENDPOINT };
+    await deps.store.set(tokenKey, tokens);
+    return {
+      provider: tokenKey,
+      profile,
+      scopeCheck: verifyGrantedScopes(scopes, tokens.grantedScopes),
+      hasRefreshToken: Boolean(tokens.refreshToken),
+      hasDynamicClient: false,
+      warnings: tokens.refreshToken ? [] : ["No refresh token issued; re-run login when the token expires."],
+    };
+  } finally {
+    await listener.close();
+  }
+}
+
 export class ReauthRequiredError extends Error {
   constructor(provider: ProviderId) {
     const { provider: base, profile } = parseTokenKey(provider);
-    const cliSource = base === "epic-fhir" ? "epic" : "google";
+    const cliSource = base === "epic-fhir" ? "epic" : base === "google-calendar" ? "calendar" : "google";
     const profileFlag = profile !== DEFAULT_PROFILE_ID ? ` --profile ${profile}` : "";
     super(`Stored ${provider} session has expired. Run: chartbridge-mcp auth ${cliSource}${profileFlag}`);
     this.name = "ReauthRequiredError";

@@ -52,7 +52,17 @@ const EnvSchema = z.object({
   GOOGLE_WEB_CLIENT_ID: optionalString,
   GOOGLE_WEB_CLIENT_SECRET: optionalString,
   GOOGLE_WEB_REDIRECT_URI: optionalUrl,
+
+  CHARTBRIDGE_CALENDAR_BRIEF_ENABLED: boolish.default(false),
+  CHARTBRIDGE_CALENDAR_ID: optionalString,
+  CHARTBRIDGE_CALENDAR_TIMEZONE: optionalString,
 });
+
+export interface CalendarBriefConfig {
+  enabled: boolean;
+  calendarId: string;
+  timeZone: string | undefined;
+}
 
 export interface EpicConfig {
   fhirBaseUrl: string;
@@ -83,6 +93,7 @@ export interface AppConfig {
   epic: EpicConfig | undefined;
   google: GoogleConfig | undefined;
   webGoogleAuth: WebGoogleAuthConfig | undefined;
+  calendarBrief: CalendarBriefConfig;
 }
 
 export function defaultDataDir(): string {
@@ -144,5 +155,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     epic,
     google,
     webGoogleAuth,
+    calendarBrief: {
+      enabled: e.CHARTBRIDGE_CALENDAR_BRIEF_ENABLED,
+      calendarId: e.CHARTBRIDGE_CALENDAR_ID ?? "primary",
+      timeZone: e.CHARTBRIDGE_CALENDAR_TIMEZONE,
+    },
   };
 }
