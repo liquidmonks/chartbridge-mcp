@@ -34,3 +34,9 @@
 - After a clean reload, both questionnaires' answers loaded from server (2021: 14 questions, Q293 conditional/hidden; 2018: 12). No unsaved warnings.
 - Not clicked (Joe's gate): the "I understand that customers will have access to my responses…" acknowledgment, "I accept the terms of use of open.epic.", "Save & Ready for Production".
 - Note: 2021 Q285 uses "stores data for: until user disconnects/deletes"; 2018 Q44 says "indefinitely". Consider aligning.
+
+## 2026-12-30 — Epic 68640 zero-warnings confirmation (CB-008)
+- Reloaded `https://fhir.epic.com/Developer/Edit?appId=68640` in the existing authenticated tab (port 19222, no new tabs). The Data Use Questionnaire row reads **"All recommended questionnaires have been filled out."** No "unanswered questions" text anywhere on the page.
+- Re-inspected the questionnaire page DOM: answers for both sets (2021 Response282–295, 2018 Response34–45) load from the server with a selection in every visible group, so no further edits or saves were needed.
+- Screenshot: `/tmp/cdp/epic-68640-zero-warnings.png` (local only; shows client IDs, do not commit).
+- Legal gate held: "I accept the terms of use of open.epic." is still unticked; "Save & Ready for Production" not clicked.
