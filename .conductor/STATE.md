@@ -40,3 +40,10 @@
 - Re-inspected the questionnaire page DOM: answers for both sets (2021 Response282–295, 2018 Response34–45) load from the server with a selection in every visible group, so no further edits or saves were needed.
 - Screenshot: `/tmp/cdp/epic-68640-zero-warnings.png` (local only; shows client IDs, do not commit).
 - Legal gate held: "I accept the terms of use of open.epic." is still unticked; "Save & Ready for Production" not clicked.
+
+## 2026-12-30 — Epic 68640 Production Ready verification (read-only, CB-008)
+- Verified in the existing authenticated tab on `127.0.0.1:19222` (`My Apps - Epic on FHIR`, no new tabs or windows, no clicks, no saves, no emails). Read the page text and same-session GETs of the Edit pages only.
+- **App `68640` (ChartBridge):** My Apps lists it as **Production Ready**. Edit page shows Audience = Patients, Automatic Client Distribution = **USCDI v3** (not None), Public Client (Confidential not required), Dynamic Client Registration on with **JWT Bearer** grant, R4, 22 selected read-only endpoints (all Read/Search R4: AllergyIntolerance, Condition, DocumentReference, Immunization, MedicationRequest, Observation, Patient), and both redirect URIs present (`127.0.0.1:4123/callback`, `chartbridge.access.ly/callback`). Production Client ID and Non-Production Client ID fields are populated (values not recorded here).
+- **App `68147` (ChartBridge MCP (Local Dev)):** still Production Ready, Automatic Client Distribution = **None**, DCR JWT Bearer on, R4, 24 endpoints, 2 redirect URIs. Matches the `docs/ACCOUNTS.md` baseline; not modified.
+- The "Save & Ready for Production" gate is therefore already passed on the Epic side. This verification did not perform that action and does not know who did or when. Joe to confirm.
+- Remaining next steps from the earlier gate still apply: wait for USCDI v3 Automatic Client Distribution to propagate to Advocate Aurora / LiveWell, then update `EPIC_CLIENT_ID` to 68640's Production Client ID and run the `chartbridge-mcp auth epic` flow.
