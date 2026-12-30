@@ -27,3 +27,10 @@
 - `#4` `actions/setup-node` 4 → 7 (CI green)
 - `#5` `@types/node` 22 → 26 (CI green)
 - `#6` `typescript` 5.9.3 → 7.0.2 (CI **failing** on Node 22 & 24)
+
+## 2026-12-30 — Epic 68640 questionnaires saved & verified (CB-008 follow-up)
+- 2021 (v8): Q285 (retention, freetext), Q286 (delete all: Yes), Q288 (approve per entity), Q289 (notify: No) were unanswered; answered and clicked per-question **Save Changes**, waiting for `AreChangesSaved()` = true each time.
+- 2018 (v2): all 12 questions already saved.
+- After a clean reload, both questionnaires' answers loaded from server (2021: 14 questions, Q293 conditional/hidden; 2018: 12). No unsaved warnings.
+- Not clicked (Joe's gate): the "I understand that customers will have access to my responses…" acknowledgment, "I accept the terms of use of open.epic.", "Save & Ready for Production".
+- Note: 2021 Q285 uses "stores data for: until user disconnects/deletes"; 2018 Q44 says "indefinitely". Consider aligning.
