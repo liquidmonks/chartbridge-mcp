@@ -17,12 +17,14 @@ import {
   mapPatient,
   selectReadableBinaryAttachment,
 } from "./mapper.js";
+import { normalizeProfileId } from "../../profiles.js";
 import { readableResources, type EpicResourceType } from "./scopes.js";
 
 export interface EpicAdapterOptions {
   client: FhirClient;
   patientId: string;
   grantedScopes: string[];
+  profile?: string;
   now?: () => Date;
   /** Maximum number of `Binary/{id}` visit note bodies to hydrate (newest first; default 400). */
   maxNoteBodies?: number;
@@ -32,9 +34,11 @@ export interface EpicAdapterOptions {
 
 export class EpicFhirAdapter implements HealthDataAdapter {
   readonly source = "epic-fhir" as const;
+  readonly profile: string;
 
   constructor(private readonly opts: EpicAdapterOptions) {
     if (!/^[A-Za-z0-9\-.]{1,64}$/.test(opts.patientId)) throw new Error("Invalid patient FHIR id");
+    this.profile = normalizeProfileId(opts.profile);
   }
 
   async fetchAll(): Promise<SyncResult> {
@@ -96,7 +100,7 @@ export class EpicFhirAdapter implements HealthDataAdapter {
     records.notes = rawDocs.map((d) => mapDocumentReference(d, fetchedAt));
     await this.hydrateBinaryNoteBodies(rawDocs, records.notes, allowed, warnings);
 
-    return { source: this.source, records, grantedScopes, warnings };
+    return { source: this.source, profile: this.profile, records, grantedScopes, warnings };
   }
 
   private async hydrateBinaryNoteBodies(

@@ -268,6 +268,9 @@ describe("zero telemetry (static audit)", () => {
     "oauth2.googleapis.com",
     "www.googleapis.com",
     "developers.google.com",
+    // Optional BYOK assistant endpoints (invoked only when user configures GEMINI_API_KEY or OPENAI_API_KEY)
+    "generativelanguage.googleapis.com",
+    "api.openai.com",
     "127.0.0.1",
     "localhost",
     // FHIR / terminology system URIs (identifiers, never fetched)

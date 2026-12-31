@@ -35,16 +35,39 @@ export async function buildAdapters(
   const adapters: HealthDataAdapter[] = [];
   const targetProfile = profile !== undefined ? normalizeProfileId(profile) : undefined;
 
-  // Epic FHIR (primary/default profile)
-  if (!targetProfile || targetProfile === DEFAULT_PROFILE_ID) {
-    const epicTokens = config.epic ? await store.get("epic-fhir") : undefined;
-    if (config.epic && epicTokens?.patientId) {
+  // Epic FHIR (either a single requested profile or all connected Epic profiles)
+  if (config.epic) {
+    const epicProfiles: string[] = [];
+    if (targetProfile) {
+      epicProfiles.push(targetProfile);
+    } else {
+      const keys = await store.list();
+      for (const k of keys) {
+        const parsed = parseTokenKey(k);
+        if (parsed.provider === "epic-fhir" && !epicProfiles.includes(parsed.profile)) {
+          epicProfiles.push(parsed.profile);
+        }
+      }
+      epicProfiles.sort((a, b) => (a === DEFAULT_PROFILE_ID ? -1 : b === DEFAULT_PROFILE_ID ? 1 : a.localeCompare(b)));
+    }
+
+    for (const prof of epicProfiles) {
+      const key = providerTokenKey("epic-fhir", prof);
+      const epicTokens = await store.get(key);
+      if (!epicTokens?.patientId) continue;
       const client = new FhirClient({
         baseUrl: config.epic.fhirBaseUrl,
-        getAccessToken: accessTokenProvider("epic-fhir", store, { clientId: config.epic.clientId }, fetchImpl),
+        getAccessToken: accessTokenProvider(key, store, { clientId: config.epic.clientId }, fetchImpl),
         fetchImpl,
       });
-      adapters.push(new EpicFhirAdapter({ client, patientId: epicTokens.patientId, grantedScopes: epicTokens.grantedScopes }));
+      adapters.push(
+        new EpicFhirAdapter({
+          client,
+          patientId: epicTokens.patientId,
+          grantedScopes: epicTokens.grantedScopes,
+          profile: prof,
+        }),
+      );
     }
   }
 

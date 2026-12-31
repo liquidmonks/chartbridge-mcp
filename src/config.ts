@@ -56,7 +56,20 @@ const EnvSchema = z.object({
   CHARTBRIDGE_CALENDAR_BRIEF_ENABLED: boolish.default(false),
   CHARTBRIDGE_CALENDAR_ID: optionalString,
   CHARTBRIDGE_CALENDAR_TIMEZONE: optionalString,
+
+  GEMINI_API_KEY: optionalString,
+  GOOGLE_API_KEY: optionalString,
+  OPENAI_API_KEY: optionalString,
+  CHARTBRIDGE_ASSISTANT_MODEL: optionalString,
+  CHARTBRIDGE_ASSISTANT_TIMEZONE: optionalString,
 });
+
+export interface AssistantConfig {
+  geminiApiKey: string | undefined;
+  openaiApiKey: string | undefined;
+  model: string | undefined;
+  timeZone: string;
+}
 
 export interface CalendarBriefConfig {
   enabled: boolean;
@@ -94,6 +107,7 @@ export interface AppConfig {
   google: GoogleConfig | undefined;
   webGoogleAuth: WebGoogleAuthConfig | undefined;
   calendarBrief: CalendarBriefConfig;
+  assistant: AssistantConfig;
 }
 
 export function defaultDataDir(): string {
@@ -159,6 +173,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       enabled: e.CHARTBRIDGE_CALENDAR_BRIEF_ENABLED,
       calendarId: e.CHARTBRIDGE_CALENDAR_ID ?? "primary",
       timeZone: e.CHARTBRIDGE_CALENDAR_TIMEZONE,
+    },
+    assistant: {
+      geminiApiKey: e.GEMINI_API_KEY ?? e.GOOGLE_API_KEY,
+      openaiApiKey: e.OPENAI_API_KEY,
+      model: e.CHARTBRIDGE_ASSISTANT_MODEL,
+      timeZone: e.CHARTBRIDGE_ASSISTANT_TIMEZONE ?? e.CHARTBRIDGE_CALENDAR_TIMEZONE ?? "America/Chicago",
     },
   };
 }

@@ -13,7 +13,62 @@ export interface LoginRenderOptions {
 
 export interface DashboardRenderOptions {
   showSignOut?: boolean;
+  apiBase?: string;
+  demoBanner?: boolean;
 }
+
+/**
+ * Original 128x128 layered SVG mascot: Marlow, the ChartBridge river otter.
+ * Warm chestnut fur (#986B50), cream muzzle/chest (#F7F4EF), attentive dark eyes,
+ * and a ChartBridge sage scarf (#1F7A5C) embroidered with a bridge arch.
+ */
+const MARLOW_OTTER_SVG = `<svg class="marlow-svg" viewBox="0 0 128 128" role="img" aria-hidden="true">
+  <circle cx="64" cy="64" r="60" fill="#F2EDE5" stroke="#D4CAB9" stroke-width="2.5"/>
+  <g class="marlow-character">
+    <!-- Ears -->
+    <circle cx="31" cy="39" r="11" fill="#7C543D"/>
+    <circle cx="31" cy="40" r="6" fill="#C9A489"/>
+    <circle cx="97" cy="39" r="11" fill="#7C543D"/>
+    <circle cx="97" cy="40" r="6" fill="#C9A489"/>
+    <!-- Shoulders & chest -->
+    <path d="M26 116 C28 88, 44 80, 64 80 C84 80, 100 88, 102 116 Z" fill="#8C5F46"/>
+    <ellipse cx="64" cy="105" rx="22" ry="15" fill="#F7F4EF"/>
+    <!-- Head -->
+    <rect x="27" y="28" width="74" height="62" rx="34" fill="#986B50"/>
+    <!-- Forehead subtle tuft -->
+    <path d="M56 28 Q64 21 72 28" fill="none" stroke="#7C543D" stroke-width="3" stroke-linecap="round"/>
+    <!-- Cream cheeks & muzzle -->
+    <ellipse cx="64" cy="66" rx="24" ry="17" fill="#F7F4EF"/>
+    <circle cx="54" cy="66" r="10" fill="#F7F4EF"/>
+    <circle cx="74" cy="66" r="10" fill="#F7F4EF"/>
+    <!-- Relaxed brows -->
+    <path d="M42 45 Q47 42 52 45" fill="none" stroke="#4A3224" stroke-width="2.4" stroke-linecap="round"/>
+    <path d="M76 45 Q81 42 86 45" fill="none" stroke="#4A3224" stroke-width="2.4" stroke-linecap="round"/>
+    <!-- Eyes (with periodic CSS blink) -->
+    <g class="marlow-eyes">
+      <circle cx="47" cy="52" r="4.6" fill="#231B16"/>
+      <circle cx="45.6" cy="50.5" r="1.5" fill="#F7F4EF"/>
+      <circle cx="81" cy="52" r="4.6" fill="#231B16"/>
+      <circle cx="79.6" cy="50.5" r="1.5" fill="#F7F4EF"/>
+    </g>
+    <!-- Nose & gentle smile -->
+    <path d="M58 61 Q64 58 70 61 Q68 67 64 68 Q60 67 58 61 Z" fill="#33261E"/>
+    <path d="M64 68 L64 72" stroke="#4A3224" stroke-width="2.2" stroke-linecap="round"/>
+    <path d="M56 72 Q60 76 64 72 Q68 76 72 72" fill="none" stroke="#4A3224" stroke-width="2.2" stroke-linecap="round"/>
+    <!-- Whiskers -->
+    <line x1="31" y1="64" x2="43" y2="66" stroke="#7C543D" stroke-width="1.8" stroke-linecap="round"/>
+    <line x1="30" y1="70" x2="43" y2="70" stroke="#7C543D" stroke-width="1.8" stroke-linecap="round"/>
+    <line x1="85" y1="66" x2="97" y2="64" stroke="#7C543D" stroke-width="1.8" stroke-linecap="round"/>
+    <line x1="85" y1="70" x2="98" y2="70" stroke="#7C543D" stroke-width="1.8" stroke-linecap="round"/>
+    <!-- Signature ChartBridge Sage Scarf with embroidered bridge arch -->
+    <path d="M33 84 Q64 95 95 84 L92 98 Q64 108 36 98 Z" fill="#1F7A5C"/>
+    <path d="M74 95 L83 117 L70 115 L67 98 Z" fill="#165A43"/>
+    <path d="M50 96 Q64 87 78 96" fill="none" stroke="#F7F4EF" stroke-width="2.1" stroke-linecap="round"/>
+    <line x1="57" y1="92" x2="57" y2="98" stroke="#F7F4EF" stroke-width="1.6" stroke-linecap="round"/>
+    <line x1="64" y1="90" x2="64" y2="98" stroke="#F7F4EF" stroke-width="1.6" stroke-linecap="round"/>
+    <line x1="71" y1="92" x2="71" y2="98" stroke="#F7F4EF" stroke-width="1.6" stroke-linecap="round"/>
+  </g>
+</svg>`;
 
 const escapeHtml = (s: string) =>
   s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] ?? c);
@@ -191,8 +246,12 @@ export function renderAuthErrorHtml(message: string): string {
 
 export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRenderOptions = {}): string {
   const safeEndpoint = mcpEndpointUrl.replace(/[<>&"']/g, "");
+  const safeApiBase = (opts.apiBase ?? "/api").replace(/[^a-zA-Z0-9/_-]/g, "");
   const signOutBtnHtml = opts.showSignOut
     ? '<button id="btn-logout" title="Sign out of this browser">Sign Out</button>'
+    : "";
+  const demoBannerHtml = opts.demoBanner
+    ? '<div class="banner" id="demo-sandbox-banner"><strong>Interactive Synthetic Demo Sandbox:</strong> Showing fictional sample records for 3 demo family profiles (zero real patient data). Click <strong>Ask Marlow</strong> in the bottom-right corner to test the health guide.</div>'
     : "";
   return `<!doctype html>
 <html lang="en">
@@ -558,10 +617,192 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
   .session-top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px; }
   .session-metrics { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
   .awake-list { font-size: 12px; color: var(--muted); margin-top: 8px; line-height: 1.5; }
+
+  /* Marlow — Floating River-Otter Health Guide & Non-Blocking Docked Drawer */
+  .sr-only {
+    position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+    overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+  }
+  @media (min-width: 1280px) {
+    body.marlow-open .wrap {
+      max-width: 1580px;
+      padding-right: 424px;
+      transition: padding-right 0.22s ease;
+    }
+  }
+  .marlow-launcher {
+    position: fixed; right: 20px; bottom: calc(20px + env(safe-area-inset-bottom, 0px)); z-index: 30;
+    display: inline-flex; align-items: center; gap: 11px;
+    min-height: 60px; padding: 6px 18px 6px 7px; border-radius: 999px;
+    background: var(--surface); color: var(--text);
+    border: 1.5px solid var(--border-strong);
+    box-shadow: 0 12px 32px rgba(28, 25, 23, 0.16);
+    cursor: pointer; text-align: left;
+    transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+  }
+  .marlow-launcher:hover {
+    border-color: var(--sage);
+    transform: translateY(-2px);
+    box-shadow: 0 16px 36px rgba(31, 122, 92, 0.18);
+  }
+  .marlow-launcher:focus-visible { outline: 2px solid var(--sage); outline-offset: 3px; }
+  .marlow-launcher.hidden { display: none; }
+  .marlow-avatar-lg { width: 46px; height: 46px; flex-shrink: 0; display: block; }
+  .marlow-avatar-sm { width: 38px; height: 38px; flex-shrink: 0; display: block; }
+  .marlow-svg { width: 100%; height: 100%; display: block; }
+  .marlow-launcher-copy { display: flex; flex-direction: column; line-height: 1.2; }
+  .marlow-launcher-title { font-size: 14px; font-weight: 700; letter-spacing: -0.01em; color: var(--text); }
+  .marlow-launcher-sub { font-size: 11.5px; color: var(--muted); font-weight: 500; margin-top: 2px; }
+
+  @keyframes marlow-breathe {
+    0%, 100% { transform: translateY(0) scale(1); }
+    50% { transform: translateY(-1.5px) scale(1.022); }
+  }
+  @keyframes marlow-blink {
+    0%, 93%, 100% { transform: scaleY(1); }
+    96% { transform: scaleY(0.12); }
+  }
+  @keyframes marlow-tilt {
+    0%, 100% { transform: rotate(-3deg) translateY(-1px); }
+    50% { transform: rotate(3deg) translateY(0); }
+  }
+  @keyframes marlow-dot {
+    0%, 80%, 100% { opacity: 0.28; transform: scale(0.85); }
+    40% { opacity: 1; transform: scale(1.1); }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .marlow-character { transform-origin: 64px 80px; animation: marlow-breathe 5.6s ease-in-out infinite; }
+    .marlow-eyes { transform-origin: 64px 52px; animation: marlow-blink 6.4s ease-in-out infinite; }
+    .is-thinking .marlow-character { animation: marlow-tilt 1.3s ease-in-out infinite; }
+  }
+  body:has(dialog.detail-dialog[open]) .marlow-character,
+  body:has(dialog.detail-dialog[open]) .marlow-eyes {
+    animation-play-state: paused;
+  }
+
+  .marlow-drawer {
+    position: fixed; top: 12px; right: 12px; bottom: 12px; width: 396px; z-index: 30;
+    display: flex; flex-direction: column;
+    background: var(--surface); color: var(--text);
+    border: 1px solid var(--border-strong); border-radius: 22px;
+    box-shadow: 0 20px 54px rgba(15, 13, 11, 0.20);
+    overflow: hidden;
+  }
+  .marlow-drawer.hidden { display: none; }
+  .marlow-head {
+    flex-shrink: 0; padding: 14px 16px 12px;
+    background: var(--surface-2); border-bottom: 1px solid var(--border);
+  }
+  .marlow-head-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .marlow-identity { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .marlow-title-wrap h2 { margin: 0; font-size: 16px; font-weight: 700; letter-spacing: -0.015em; }
+  .marlow-scope-line { font-size: 12px; color: var(--muted); margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .marlow-actions { display: flex; align-items: center; gap: 6px; }
+  .marlow-icon-btn {
+    min-width: 38px; min-height: 38px; padding: 6px 10px; border-radius: 10px;
+    font-size: 12.5px; font-weight: 600; background: var(--surface); border: 1px solid var(--border);
+    color: var(--text); cursor: pointer;
+  }
+  .marlow-icon-btn:hover { border-color: var(--sage); color: var(--sage); }
+  .marlow-size-btn { display: none; }
+  .marlow-profiles {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-top: 10px;
+  }
+  .marlow-profiles-label { font-size: 11px; font-weight: 700; color: var(--subtle); text-transform: uppercase; letter-spacing: 0.04em; margin-right: 4px; }
+  .marlow-prof-pill {
+    padding: 4px 11px; min-height: 30px; border-radius: 999px; font-size: 12px; font-weight: 600;
+    background: var(--surface); border: 1px solid var(--border); color: var(--muted); cursor: pointer;
+  }
+  .marlow-prof-pill.active {
+    background: var(--sage); border-color: var(--sage); color: #ffffff;
+  }
+
+  .marlow-messages {
+    flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+    padding: 14px 15px; display: flex; flex-direction: column; gap: 11px;
+  }
+  .marlow-msg {
+    max-width: 92%; padding: 11px 13px; border-radius: 15px;
+    font-size: 13.5px; line-height: 1.52; word-wrap: break-word;
+  }
+  .marlow-msg.assistant {
+    align-self: flex-start; background: var(--surface-2); border: 1px solid var(--border); color: var(--text);
+    border-top-left-radius: 5px;
+  }
+  .marlow-msg.user {
+    align-self: flex-end; background: var(--sage); color: #ffffff;
+    border-bottom-right-radius: 5px;
+  }
+  .marlow-msg p { margin: 0 0 7px; }
+  .marlow-msg p:last-child { margin-bottom: 0; }
+  .marlow-msg ul { margin: 4px 0 7px; padding-left: 18px; }
+  .marlow-msg li { margin-bottom: 3px; }
+  .marlow-cites {
+    display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; padding-top: 7px;
+    border-top: 1px dashed var(--border);
+  }
+  .marlow-cite {
+    font-size: 11px; font-weight: 600; color: var(--sage); background: var(--sage-soft);
+    padding: 2px 8px; border-radius: 999px;
+  }
+  .marlow-thinking {
+    display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; color: var(--muted);
+  }
+  .marlow-thinking i {
+    width: 6px; height: 6px; border-radius: 50%; background: var(--sage); display: inline-block;
+    animation: marlow-dot 1.2s infinite ease-in-out;
+  }
+  .marlow-thinking i:nth-child(2) { animation-delay: 0.18s; }
+  .marlow-thinking i:nth-child(3) { animation-delay: 0.36s; }
+
+  .marlow-chips {
+    flex-shrink: 0; display: flex; gap: 6px; overflow-x: auto;
+    padding: 8px 14px; border-top: 1px solid var(--border); background: var(--surface);
+    scrollbar-width: thin;
+  }
+  .marlow-chip {
+    flex-shrink: 0; padding: 6px 11px; min-height: 32px; border-radius: 999px;
+    font-size: 12px; font-weight: 600; background: var(--surface-2); border: 1px solid var(--border);
+    color: var(--text); cursor: pointer; white-space: nowrap;
+  }
+  .marlow-chip:hover { border-color: var(--sage); color: var(--sage); background: var(--sage-soft); }
+
+  .marlow-composer {
+    flex-shrink: 0; padding: 10px 14px calc(10px + env(safe-area-inset-bottom, 0px));
+    border-top: 1px solid var(--border); background: var(--surface-2);
+  }
+  .marlow-form { display: flex; align-items: flex-end; gap: 8px; }
+  .marlow-form textarea {
+    flex: 1 1 auto; min-height: 44px; max-height: 120px; resize: vertical;
+    padding: 10px 12px; border-radius: 13px; border: 1px solid var(--border-strong);
+    background: var(--surface); color: var(--text);
+    font-family: inherit; font-size: 16px; line-height: 1.4; outline: none;
+  }
+  .marlow-form textarea:focus { border-color: var(--sage); box-shadow: 0 0 0 3px var(--sage-soft); }
+  .marlow-send-btn {
+    min-width: 64px; min-height: 44px; padding: 10px 15px; border-radius: 13px;
+    background: var(--sage); border: 1px solid var(--sage); color: #ffffff;
+    font-weight: 700; font-size: 13.5px; cursor: pointer;
+  }
+  .marlow-send-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+  .marlow-foot {
+    margin-top: 6px; font-size: 11px; color: var(--subtle); text-align: center;
+  }
+
+  @media (max-width: 979px) {
+    .marlow-drawer {
+      top: auto; left: 8px; right: 8px; bottom: 8px; width: auto; height: 54vh;
+      border-radius: 20px;
+    }
+    .marlow-drawer.expanded { height: 88vh; }
+    .marlow-size-btn { display: inline-flex; align-items: center; justify-content: center; }
+    .marlow-icon-btn { min-width: 44px; min-height: 44px; }
+  }
 </style>
 </head>
 <body>
 <div class="wrap">
+  ${demoBannerHtml}
   <header>
     <div class="brand">
       <div class="brand-icon">
@@ -661,6 +902,7 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
   </section>
 
   <section id="view-chart" class="hidden">
+    <div id="epic-disconnected-banner" class="banner hidden"></div>
     <div id="allergy-banner" class="banner allergy hidden"></div>
     <div class="panel">
       <h3>Patient Summary</h3>
@@ -840,11 +1082,51 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
   <div class="modal-body" id="detail-modal-body"><div class="empty">Loading...</div></div>
 </dialog>
 
+<button type="button" class="marlow-launcher" id="marlow-launcher" aria-controls="marlow-drawer" aria-expanded="false">
+  <span class="marlow-avatar-lg">${MARLOW_OTTER_SVG}</span>
+  <span class="marlow-launcher-copy">
+    <span class="marlow-launcher-title">Ask Marlow</span>
+    <span class="marlow-launcher-sub" id="marlow-launcher-sub">Personal health guide</span>
+  </span>
+</button>
+
+<aside class="marlow-drawer hidden" id="marlow-drawer" aria-labelledby="marlow-title">
+  <div class="marlow-head">
+    <div class="marlow-head-top">
+      <div class="marlow-identity">
+        <span class="marlow-avatar-sm" id="marlow-header-avatar">${MARLOW_OTTER_SVG}</span>
+        <div class="marlow-title-wrap">
+          <h2 id="marlow-title">Marlow</h2>
+          <div class="marlow-scope-line" id="marlow-scope-line">Viewing records</div>
+        </div>
+      </div>
+      <div class="marlow-actions">
+        <button type="button" class="marlow-icon-btn marlow-size-btn" id="marlow-size-btn" title="Expand or compact panel">Expand</button>
+        <button type="button" class="marlow-icon-btn" id="marlow-reset-btn" title="Reset conversation for this profile">New</button>
+        <button type="button" class="marlow-icon-btn" id="marlow-close-btn" aria-label="Minimize Marlow">Close</button>
+      </div>
+    </div>
+    <div class="marlow-profiles" id="marlow-profiles" role="group" aria-label="Marlow active family profile"></div>
+  </div>
+  <div class="marlow-messages" id="marlow-messages" role="log" aria-live="polite"></div>
+  <div class="marlow-chips" id="marlow-chips" aria-label="Suggested health questions"></div>
+  <div class="marlow-composer">
+    <form class="marlow-form" id="marlow-form">
+      <label for="marlow-input" class="sr-only">Ask Marlow about medical history, sleep, exercise, or family profiles</label>
+      <textarea id="marlow-input" rows="2" placeholder="Ask Marlow about sleep, exercise, meds, or visits..."></textarea>
+      <button type="submit" class="marlow-send-btn" id="marlow-send">Ask</button>
+    </form>
+    <div class="marlow-foot">Grounded in your synced ChartBridge records &middot; Not medical advice</div>
+  </div>
+</aside>
+
 <script>
 (function () {
+  const API_BASE = "${safeApiBase}";
   let currentDays = 30;
   let currentProfile = "default";
   let profilesList = [];
+  let onProfileSwitchedHook = null;
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
   const numFmt1 = typeof Intl !== "undefined" ? new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }) : null;
@@ -874,18 +1156,48 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
   }
 
   function updateDisconnectedBanner() {
-    const banner = document.getElementById("profile-disconnected-banner");
-    if (!banner) return;
     const active = profilesList.find((p) => p.id === currentProfile);
-    if (active && !active.isDefault && !active.connected.googleHealth) {
-      banner.innerHTML =
-        "<strong>" + esc(active.label) + " profile is ready — Google Health not connected yet.</strong> " +
-        "Sign in and approve read-only Google Health access for this profile (<code>chartbridge-mcp auth google --profile " +
-        esc(active.id) + "</code>) to start viewing " + esc(active.label) + "'s vitals here.";
-      banner.classList.remove("hidden");
-    } else {
-      banner.classList.add("hidden");
+    const banner = document.getElementById("profile-disconnected-banner");
+    if (banner) {
+      if (active && !active.connected.googleHealth) {
+        const flag = active.isDefault ? "" : " --profile " + esc(active.id);
+        banner.innerHTML =
+          "<strong>" + esc(active.label) + " — Google Health wearables not connected.</strong> " +
+          "This profile currently shows clinical chart records only (or run <code>chartbridge-mcp auth google" +
+          flag + "</code> to add sleep &amp; watch metrics).";
+        banner.classList.remove("hidden");
+      } else {
+        banner.classList.add("hidden");
+      }
     }
+    const epicBanner = document.getElementById("epic-disconnected-banner");
+    if (epicBanner) {
+      if (active && !active.connected.epic) {
+        const eflag = active.isDefault ? "" : " --profile " + esc(active.id);
+        epicBanner.innerHTML =
+          "<strong>" + esc(active.label) + " — Epic / LiveWell medical chart not connected yet.</strong> " +
+          "Authorize LiveWell patient or proxy access (<code>chartbridge-mcp auth epic" +
+          eflag + "</code>) to sync " + esc(active.label) + "'s medications, conditions, and visit notes.";
+        epicBanner.classList.remove("hidden");
+      } else {
+        epicBanner.classList.add("hidden");
+      }
+    }
+  }
+
+  function switchDashboardProfile(next) {
+    if (!next || next === currentProfile) return;
+    currentProfile = next;
+    safeStorageSet("cb_profile", currentProfile);
+    syncProfileUrl(currentProfile);
+    renderProfileSwitcher();
+    updateDisconnectedBanner();
+    const searchEl = document.getElementById("search-input");
+    if (searchEl) searchEl.value = "";
+    const searchOut = document.getElementById("search-results");
+    if (searchOut) searchOut.innerHTML = "Type at least 2 characters to search your encrypted health cache.";
+    if (typeof onProfileSwitchedHook === "function") onProfileSwitchedHook(currentProfile);
+    Promise.all([loadLive("fresh"), loadOverview(), loadRecords()]);
   }
 
   function renderProfileSwitcher() {
@@ -903,18 +1215,7 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
     ).join("");
     el.querySelectorAll(".profile-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
-        const next = btn.dataset.profileId || "default";
-        if (next === currentProfile) return;
-        currentProfile = next;
-        safeStorageSet("cb_profile", currentProfile);
-        syncProfileUrl(currentProfile);
-        renderProfileSwitcher();
-        updateDisconnectedBanner();
-        const searchEl = document.getElementById("search-input");
-        if (searchEl) searchEl.value = "";
-        const searchOut = document.getElementById("search-results");
-        if (searchOut) searchOut.innerHTML = "Type at least 2 characters to search your encrypted health cache.";
-        Promise.all([loadLive("fresh"), loadOverview(), loadRecords()]);
+        switchDashboardProfile(btn.dataset.profileId || "default");
       });
     });
   }
@@ -924,7 +1225,7 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
       const urlProfile = new URLSearchParams(location.search).get("profile");
       const savedProfile = safeStorageGet("cb_profile");
       const desired = (urlProfile || savedProfile || "default").trim().toLowerCase();
-      const res = await fetch("/api/profiles", { cache: "no-store" });
+      const res = await fetch(API_BASE + "/profiles", { cache: "no-store" });
       if (res.ok) {
         const data = await res.json();
         profilesList = Array.isArray(data.profiles) ? data.profiles : [];
@@ -1117,7 +1418,7 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
   async function loadLive(mode) {
     const tz = new Date().getTimezoneOffset();
     const qs = (mode === "force" ? "&force=1" : mode === "fresh" ? "&fresh=1" : "") + profileQs("&");
-    const res = await fetch("/api/live?tzOffsetMinutes=" + encodeURIComponent(tz) + qs, { cache: "no-store" });
+    const res = await fetch(API_BASE + "/live?tzOffsetMinutes=" + encodeURIComponent(tz) + qs, { cache: "no-store" });
     if (!res.ok) return;
     const d = await res.json();
 
@@ -1188,7 +1489,7 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
   }
 
   async function loadOverview() {
-    const res = await fetch("/api/overview?days=" + currentDays + profileQs("&"), { cache: "no-store" });
+    const res = await fetch(API_BASE + "/overview?days=" + currentDays + profileQs("&"), { cache: "no-store" });
     if (!res.ok) return;
     const data = await res.json();
     const grid = document.getElementById("google-grid");
@@ -1214,7 +1515,7 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
   }
 
   async function loadRecords() {
-    const res = await fetch("/api/records" + profileQs("?"), { cache: "no-store" });
+    const res = await fetch(API_BASE + "/records" + profileQs("?"), { cache: "no-store" });
     if (!res.ok) return;
     const data = await res.json();
     updatePills(data.syncStates);
@@ -1356,7 +1657,7 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
       return;
     }
     searchTimer = setTimeout(async () => {
-      const res = await fetch("/api/search?q=" + encodeURIComponent(q) + profileQs("&"), { cache: "no-store" });
+      const res = await fetch(API_BASE + "/search?q=" + encodeURIComponent(q) + profileQs("&"), { cache: "no-store" });
       if (!res.ok) return;
       const data = await res.json();
       if (!data.items || data.items.length === 0) {
@@ -1392,7 +1693,7 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
     syncBtn.disabled = true;
     status.textContent = "Full sync...";
     try {
-      const res = await fetch("/api/sync" + profileQs("?"), { method: "POST", cache: "no-store" });
+      const res = await fetch(API_BASE + "/sync" + profileQs("?"), { method: "POST", cache: "no-store" });
       const data = await res.json();
       if (!res.ok) {
         status.textContent = data.error || "Sync unavailable";
@@ -1586,7 +1887,7 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
     const qs = "type=" + encodeURIComponent(activeDetailType) + "&hours=" + activeDetailHours + (bucket ? "&bucketMinutes=" + bucket : "") + profileQs("&");
     let res;
     try {
-      res = await fetch("/api/detail?" + qs, {
+      res = await fetch(API_BASE + "/detail?" + qs, {
         cache: "no-store",
         signal: detailAbort ? detailAbort.signal : undefined,
       });
@@ -1659,8 +1960,288 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
     });
   }
 
+  /* Marlow — Floating River-Otter Health Guide Controller */
+  const marlowLauncher = document.getElementById("marlow-launcher");
+  const marlowLauncherSub = document.getElementById("marlow-launcher-sub");
+  const marlowDrawer = document.getElementById("marlow-drawer");
+  const marlowCloseBtn = document.getElementById("marlow-close-btn");
+  const marlowResetBtn = document.getElementById("marlow-reset-btn");
+  const marlowSizeBtn = document.getElementById("marlow-size-btn");
+  const marlowScopeLine = document.getElementById("marlow-scope-line");
+  const marlowProfilesEl = document.getElementById("marlow-profiles");
+  const marlowMessagesEl = document.getElementById("marlow-messages");
+  const marlowChipsEl = document.getElementById("marlow-chips");
+  const marlowForm = document.getElementById("marlow-form");
+  const marlowInput = document.getElementById("marlow-input");
+  const marlowSendBtn = document.getElementById("marlow-send");
+  const marlowHeaderAvatar = document.getElementById("marlow-header-avatar");
+
+  const marlowThreads = Object.create(null);
+  const marlowContexts = Object.create(null);
+  let marlowOpen = false;
+  let marlowAbort = null;
+  let marlowBusy = false;
+
+  function formatMarlowHtml(raw) {
+    const safe = esc(raw || "");
+    const lines = safe.split("\\n");
+    const html = [];
+    let inList = false;
+    const inlineMd = (s) =>
+      s
+        .replace(/\\*\\*([^*]+)\\*\\*/g, "<strong>$1</strong>")
+        .replace(/\\x60([^\\x60]+)\\x60/g, "<code>$1</code>");
+    for (let i = 0; i < lines.length; i++) {
+      const trimmed = lines[i].trim();
+      if (!trimmed) {
+        if (inList) { html.push("</ul>"); inList = false; }
+        continue;
+      }
+      const bullet = /^[-*]\\s+(.+)$/.exec(trimmed);
+      if (bullet) {
+        if (!inList) { html.push("<ul>"); inList = true; }
+        html.push("<li>" + inlineMd(bullet[1]) + "</li>");
+      } else {
+        if (inList) { html.push("</ul>"); inList = false; }
+        html.push("<p>" + inlineMd(trimmed) + "</p>");
+      }
+    }
+    if (inList) html.push("</ul>");
+    return html.join("") || "<p>" + safe + "</p>";
+  }
+
+  function currentActiveTabName() {
+    const activeBtn = document.querySelector(".tabs .tab.active");
+    return activeBtn && activeBtn.dataset.tab ? activeBtn.dataset.tab : "google";
+  }
+
+  function renderMarlowThread() {
+    const thread = marlowThreads[currentProfile] || [];
+    marlowMessagesEl.innerHTML = thread.map((m) => {
+      if (m.role === "user") {
+        return '<div class="marlow-msg user"><p>' + esc(m.content) + "</p></div>";
+      }
+      const citesHtml = Array.isArray(m.citations) && m.citations.length > 0
+        ? '<div class="marlow-cites">' + m.citations.slice(0, 4).map((c) =>
+            '<span class="marlow-cite">' + esc(c.profileLabel + " · " + c.source) + "</span>"
+          ).join("") + "</div>"
+        : "";
+      return '<div class="marlow-msg assistant">' + formatMarlowHtml(m.content) + citesHtml + "</div>";
+    }).join("") + (marlowBusy
+      ? '<div class="marlow-msg assistant"><span class="marlow-thinking"><i></i><i></i><i></i> Checking synced records...</span></div>'
+      : "");
+    marlowMessagesEl.scrollTop = marlowMessagesEl.scrollHeight;
+  }
+
+  function renderMarlowHeaderAndChips() {
+    const ctx = marlowContexts[currentProfile];
+    const activeProf = (profilesList || []).find((p) => p.id === currentProfile);
+    const label = (ctx && ctx.activeProfile && ctx.activeProfile.label) || (activeProf && activeProf.label) || "Primary";
+    marlowScopeLine.textContent = "Viewing " + label + "'s records · Family access ready";
+    if (marlowLauncherSub) {
+      marlowLauncherSub.textContent = label + " & family guide";
+    }
+    marlowInput.placeholder = "Ask Marlow about " + label + " (or family)...";
+
+    const household = (ctx && Array.isArray(ctx.householdProfiles) && ctx.householdProfiles.length > 0)
+      ? ctx.householdProfiles
+      : (profilesList || []);
+    if (household.length > 1) {
+      marlowProfilesEl.innerHTML =
+        '<span class="marlow-profiles-label">Focus:</span>' +
+        household.map((p) =>
+          '<button type="button" class="marlow-prof-pill' + (p.id === currentProfile ? " active" : "") + '" data-marlow-prof="' + esc(p.id) + '">' +
+          esc(p.label) + "</button>"
+        ).join("");
+      marlowProfilesEl.classList.remove("hidden");
+      marlowProfilesEl.querySelectorAll("[data-marlow-prof]").forEach((b) => {
+        b.addEventListener("click", () => {
+          const target = b.getAttribute("data-marlow-prof") || "default";
+          switchDashboardProfile(target);
+        });
+      });
+    } else {
+      marlowProfilesEl.innerHTML = "";
+      marlowProfilesEl.classList.add("hidden");
+    }
+
+    const chips = (ctx && Array.isArray(ctx.quickPrompts)) ? ctx.quickPrompts : [];
+    marlowChipsEl.innerHTML = chips.map((c, i) =>
+      '<button type="button" class="marlow-chip" data-chip-idx="' + i + '">' + esc(c.label) + "</button>"
+    ).join("");
+    marlowChipsEl.querySelectorAll(".marlow-chip").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const idx = Number(btn.getAttribute("data-chip-idx"));
+        const item = chips[idx];
+        if (item && item.prompt && !marlowBusy) {
+          void sendMarlowMessage(item.prompt);
+        }
+      });
+    });
+  }
+
+  async function loadMarlowContext(profId) {
+    const target = profId || currentProfile;
+    try {
+      const qs = target && target !== "default" ? "?profile=" + encodeURIComponent(target) : "";
+      const res = await fetch(API_BASE + "/assistant/context" + qs, { cache: "no-store" });
+      if (!res.ok) return;
+      const ctx = await res.json();
+      marlowContexts[target] = ctx;
+      if (ctx.householdProfiles && Array.isArray(ctx.householdProfiles)) {
+        let changed = false;
+        ctx.householdProfiles.forEach((hp) => {
+          const match = profilesList.find((p) => p.id === hp.id);
+          if (match && match.label === "Primary" && hp.label && hp.label !== "Primary") {
+            match.label = hp.label;
+            changed = true;
+          }
+        });
+        if (changed) renderProfileSwitcher();
+      }
+      if (!marlowThreads[target] || marlowThreads[target].length === 0) {
+        marlowThreads[target] = [{ role: "assistant", content: ctx.greeting, citations: [] }];
+      }
+      if (target === currentProfile) {
+        renderMarlowHeaderAndChips();
+        renderMarlowThread();
+      }
+    } catch {}
+  }
+
+  function setMarlowOpen(nextOpen) {
+    marlowOpen = Boolean(nextOpen);
+    document.body.classList.toggle("marlow-open", marlowOpen);
+    marlowDrawer.classList.toggle("hidden", !marlowOpen);
+    marlowLauncher.classList.toggle("hidden", marlowOpen);
+    marlowLauncher.setAttribute("aria-expanded", marlowOpen ? "true" : "false");
+    safeStorageSet("cb_marlow_open", marlowOpen ? "1" : "0");
+    if (marlowOpen) {
+      if (!marlowContexts[currentProfile]) void loadMarlowContext(currentProfile);
+      else {
+        renderMarlowHeaderAndChips();
+        renderMarlowThread();
+      }
+      setTimeout(() => { try { marlowInput.focus(); } catch {} }, 40);
+    }
+  }
+
+  async function sendMarlowMessage(text) {
+    const trimmed = String(text || "").trim();
+    if (!trimmed || marlowBusy) return;
+    const profAtSend = currentProfile;
+    if (!marlowThreads[profAtSend]) marlowThreads[profAtSend] = [];
+    const priorHistory = marlowThreads[profAtSend]
+      .filter((m) => m.role === "user" || m.role === "assistant")
+      .slice(-12)
+      .map((m) => ({ role: m.role, content: m.content }));
+
+    marlowThreads[profAtSend].push({ role: "user", content: trimmed });
+    marlowInput.value = "";
+    marlowBusy = true;
+    marlowSendBtn.disabled = true;
+    marlowHeaderAvatar.classList.add("is-thinking");
+    renderMarlowThread();
+
+    if (marlowAbort) marlowAbort.abort();
+    marlowAbort = typeof AbortController !== "undefined" ? new AbortController() : null;
+    try {
+      const res = await fetch(API_BASE + "/assistant/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        cache: "no-store",
+        signal: marlowAbort ? marlowAbort.signal : undefined,
+        body: JSON.stringify({
+          profile: profAtSend,
+          message: trimmed,
+          history: priorHistory,
+          viewContext: { activeTab: currentActiveTabName(), days: currentDays },
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        marlowThreads[profAtSend].push({
+          role: "assistant",
+          content: data && data.error ? "Sorry — " + data.error : "Sorry, I hit a temporary snag reading the cache. Please try again.",
+          citations: [],
+        });
+      } else {
+        marlowThreads[profAtSend].push({
+          role: "assistant",
+          content: data.reply || "No answer returned.",
+          citations: Array.isArray(data.citations) ? data.citations : [],
+        });
+      }
+    } catch (err) {
+      if (!err || err.name !== "AbortError") {
+        marlowThreads[profAtSend].push({
+          role: "assistant",
+          content: "Connection interrupted while checking your records. Try asking again.",
+          citations: [],
+        });
+      }
+    } finally {
+      marlowBusy = false;
+      marlowSendBtn.disabled = false;
+      marlowHeaderAvatar.classList.remove("is-thinking");
+      if (profAtSend === currentProfile) renderMarlowThread();
+    }
+  }
+
+  onProfileSwitchedHook = (nextProf) => {
+    if (marlowAbort) {
+      marlowAbort.abort();
+      marlowAbort = null;
+      marlowBusy = false;
+      marlowSendBtn.disabled = false;
+      marlowHeaderAvatar.classList.remove("is-thinking");
+    }
+    void loadMarlowContext(nextProf);
+  };
+
+  marlowLauncher.addEventListener("click", () => setMarlowOpen(true));
+  marlowCloseBtn.addEventListener("click", () => setMarlowOpen(false));
+  marlowResetBtn.addEventListener("click", () => {
+    if (marlowAbort) marlowAbort.abort();
+    marlowBusy = false;
+    marlowSendBtn.disabled = false;
+    marlowHeaderAvatar.classList.remove("is-thinking");
+    const ctx = marlowContexts[currentProfile];
+    marlowThreads[currentProfile] = ctx && ctx.greeting ? [{ role: "assistant", content: ctx.greeting, citations: [] }] : [];
+    renderMarlowThread();
+    marlowInput.focus();
+  });
+  marlowSizeBtn.addEventListener("click", () => {
+    const exp = marlowDrawer.classList.toggle("expanded");
+    marlowSizeBtn.textContent = exp ? "Compact" : "Expand";
+  });
+  marlowForm.addEventListener("submit", (e) => {
+    e.preventDefault();
+    void sendMarlowMessage(marlowInput.value);
+  });
+  /* Modern Web Guidance: IME-safe Enter-to-submit (guards event.isComposing and Safari keyCode 229) */
+  marlowInput.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
+      if (event.isComposing || event.keyCode === 229) return;
+      marlowForm.requestSubmit();
+    }
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && marlowOpen && (!detailDialog || !detailDialog.open)) {
+      setMarlowOpen(false);
+    } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+      e.preventDefault();
+      setMarlowOpen(!marlowOpen);
+    }
+  });
+
   /* On-demand fresh load on open — zero wasteful background polling */
-  loadProfiles().then(() => Promise.all([loadLive("fresh"), loadOverview(), loadRecords()]));
+  loadProfiles().then(() => {
+    void loadMarlowContext(currentProfile);
+    if (safeStorageGet("cb_marlow_open") === "1") setMarlowOpen(true);
+    return Promise.all([loadLive("fresh"), loadOverview(), loadRecords()]);
+  });
 })();
 </script>
 </body>
@@ -1762,8 +2343,8 @@ export function renderPrivacyHtml(): string {
     <h2>3. Storage &amp; Encryption</h2>
     <p>OAuth tokens and cached health records are stored solely in your private instance's local SQLite cache and encrypted token store, sealed at rest with <strong>AES-256-GCM</strong>. Access to the web dashboard and MCP endpoint is gated by your private access token and/or your allowlisted Google Sign-In session.</p>
 
-    <h2>4. AI Client Access</h2>
-    <p>Your records are exposed only to AI assistants that you explicitly connect using your private MCP endpoint and access token.</p>
+    <h2>4. AI Client &amp; Optional Built-In Assistant Access</h2>
+    <p>Your records are exposed only to AI assistants that you explicitly connect using your private MCP endpoint and access token, or—when you configure your own API key (such as Google Gemini or OpenAI) on your private instance—to the built-in <strong>Marlow</strong> dashboard health guide solely to answer your interactive questions. Without an external API key configured, Marlow summarizes records locally on your instance with zero external requests.</p>
 
     <h2>5. Revocation &amp; Deletion</h2>
     <p>You can revoke ChartBridge's access at any time from your MyChart / Epic portal or Google Account permissions, or delete all locally stored tokens and cached records with <code>chartbridge-mcp logout all</code>.</p>
