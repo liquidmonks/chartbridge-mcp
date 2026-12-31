@@ -8,6 +8,7 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { z } from "zod";
 
+import { parseEnvEmailAccessRules, type ProfileScope } from "./auth/access-control.js";
 import { parseAllowedEmails, type WebGoogleAuthConfig } from "./auth/web-auth.js";
 import { parseConfiguredProfiles, type ProfileDefinition } from "./profiles.js";
 
@@ -40,6 +41,9 @@ const EnvSchema = z.object({
   CHARTBRIDGE_AUTO_SYNC_SECONDS: z.coerce.number().int().min(0).max(86400).default(0),
   CHARTBRIDGE_PROFILES: optionalString,
   CHARTBRIDGE_WEB_ALLOWED_EMAILS: optionalString,
+  CHARTBRIDGE_WEB_PROFILE_ACCESS: optionalString,
+  CHARTBRIDGE_MASTER_USERNAME: optionalString,
+  CHARTBRIDGE_MASTER_PASSWORD: optionalString,
 
   EPIC_FHIR_BASE_URL: optionalUrl,
   EPIC_CLIENT_ID: optionalString,
@@ -106,6 +110,8 @@ export interface AppConfig {
   epic: EpicConfig | undefined;
   google: GoogleConfig | undefined;
   webGoogleAuth: WebGoogleAuthConfig | undefined;
+  envEmailAccessRules: Map<string, { role: "master" | "scoped"; allowedProfiles: ProfileScope }>;
+  bootstrapMasterAccount: { username: string; password: string } | undefined;
   calendarBrief: CalendarBriefConfig;
   assistant: AssistantConfig;
 }
@@ -144,15 +150,26 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     ? { clientId: e.GOOGLE_CLIENT_ID, clientSecret: e.GOOGLE_CLIENT_SECRET, redirectUri: e.GOOGLE_REDIRECT_URI! }
     : undefined;
 
-  const allowedEmails = parseAllowedEmails(e.CHARTBRIDGE_WEB_ALLOWED_EMAILS);
+  const envEmailAccessRules = parseEnvEmailAccessRules(
+    e.CHARTBRIDGE_WEB_ALLOWED_EMAILS,
+    e.CHARTBRIDGE_WEB_PROFILE_ACCESS,
+  );
+  const allowedEmails = [
+    ...new Set([...parseAllowedEmails(e.CHARTBRIDGE_WEB_ALLOWED_EMAILS), ...envEmailAccessRules.keys()]),
+  ];
   const webGoogleAuth =
-    e.GOOGLE_WEB_CLIENT_ID && e.GOOGLE_WEB_CLIENT_SECRET && allowedEmails.length > 0
+    e.GOOGLE_WEB_CLIENT_ID && e.GOOGLE_WEB_CLIENT_SECRET
       ? {
           clientId: e.GOOGLE_WEB_CLIENT_ID,
           clientSecret: e.GOOGLE_WEB_CLIENT_SECRET,
           allowedEmails,
           redirectUri: e.GOOGLE_WEB_REDIRECT_URI,
         }
+      : undefined;
+
+  const bootstrapMasterAccount =
+    e.CHARTBRIDGE_MASTER_USERNAME && e.CHARTBRIDGE_MASTER_PASSWORD
+      ? { username: e.CHARTBRIDGE_MASTER_USERNAME, password: e.CHARTBRIDGE_MASTER_PASSWORD }
       : undefined;
 
   return {
@@ -169,6 +186,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     epic,
     google,
     webGoogleAuth,
+    envEmailAccessRules,
+    bootstrapMasterAccount,
     calendarBrief: {
       enabled: e.CHARTBRIDGE_CALENDAR_BRIEF_ENABLED,
       calendarId: e.CHARTBRIDGE_CALENDAR_ID ?? "primary",

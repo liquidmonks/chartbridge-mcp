@@ -28,7 +28,16 @@ export interface RecordReader {
 export interface ToolContext {
   reader: RecordReader;
   profiles?: readonly ProfileDefinition[];
+  /** Optional scoped profile allowlist enforced for profile-limited user sessions. */
+  allowedProfiles?: readonly string[];
   now?: () => Date;
+}
+
+function resolveCtxProfile(ctx: ToolContext, raw?: string | null): string {
+  if (raw !== undefined && raw !== null && raw.trim() !== "") {
+    return normalizeProfileId(raw);
+  }
+  return ctx.allowedProfiles?.[0] ?? DEFAULT_PROFILE_ID;
 }
 
 export const NOTICE =
@@ -188,7 +197,10 @@ type Args<K extends keyof typeof inputSchemas> = z.infer<z.ZodObject<(typeof inp
 export const handlers = {
   list_profiles(ctx: ToolContext) {
     const discovered = ctx.reader.listProfiles?.() ?? [];
-    const profiles = mergeProfiles(ctx.profiles ?? [], discovered).map((p) => {
+    const allowedSet = ctx.allowedProfiles ? new Set(ctx.allowedProfiles) : undefined;
+    const merged = mergeProfiles(ctx.profiles ?? [], discovered);
+    const visible = allowedSet ? merged.filter((p) => allowedSet.has(p.id)) : merged;
+    const profiles = visible.map((p) => {
       const states = ctx.reader.syncStates(p.id);
       return {
         id: p.id,
@@ -206,7 +218,7 @@ export const handlers = {
   },
 
   get_patient_summary(ctx: ToolContext, args: Args<"get_patient_summary">) {
-    const profile = normalizeProfileId(args.profile);
+    const profile = resolveCtxProfile(ctx, args.profile);
     const r = ctx.reader.getAll(profile);
     const src = args.includeSources;
     const meds = r.medications.filter((m) => inSources(m.attribution, src));
@@ -237,7 +249,7 @@ export const handlers = {
   },
 
   list_medications(ctx: ToolContext, args: Args<"list_medications">) {
-    const profile = normalizeProfileId(args.profile);
+    const profile = resolveCtxProfile(ctx, args.profile);
     const status = args.status ?? "active";
     const items = ctx.reader
       .getAll(profile)
@@ -261,7 +273,7 @@ export const handlers = {
   },
 
   list_conditions(ctx: ToolContext, args: Args<"list_conditions">) {
-    const profile = normalizeProfileId(args.profile);
+    const profile = resolveCtxProfile(ctx, args.profile);
     const wanted = args.clinicalStatus ?? "all";
     const items = ctx.reader
       .getAll(profile)
@@ -281,7 +293,7 @@ export const handlers = {
   },
 
   list_immunizations(ctx: ToolContext, args: Args<"list_immunizations">) {
-    const profile = normalizeProfileId(args.profile);
+    const profile = resolveCtxProfile(ctx, args.profile);
     const since = args.sinceDate;
     const items = ctx.reader
       .getAll(profile)
@@ -300,7 +312,7 @@ export const handlers = {
   },
 
   list_recent_vitals(ctx: ToolContext, args: Args<"list_recent_vitals">) {
-    const profile = normalizeProfileId(args.profile);
+    const profile = resolveCtxProfile(ctx, args.profile);
     const days = args.days ?? 30;
     const limit = args.limit ?? 200;
     const cutoffMs = (ctx.now?.() ?? new Date()).getTime() - days * 86_400_000;
@@ -323,7 +335,7 @@ export const handlers = {
   },
 
   get_visit_notes(ctx: ToolContext, args: Args<"get_visit_notes">) {
-    const profile = normalizeProfileId(args.profile);
+    const profile = resolveCtxProfile(ctx, args.profile);
     const notes = ctx.reader.getAll(profile).notes.sort((a, b) => byDateDesc(a.date, b.date));
     if (args.documentId) {
       const note = notes.find((n) => n.id === args.documentId);
@@ -335,13 +347,13 @@ export const handlers = {
   },
 
   search_health_records(ctx: ToolContext, args: Args<"search_health_records">) {
-    const profile = normalizeProfileId(args.profile);
+    const profile = resolveCtxProfile(ctx, args.profile);
     const hits = searchRecords(ctx.reader.getAll(profile), args.query, { category: args.category, limit: args.limit ?? 20 });
     return envelope(ctx, hits, { query: args.query, category: args.category ?? "all" }, profile);
   },
 
   get_google_health_overview(ctx: ToolContext, args: Args<"get_google_health_overview">) {
-    const profile = normalizeProfileId(args.profile);
+    const profile = resolveCtxProfile(ctx, args.profile);
     const days = args.days ?? 30;
     const now = ctx.now?.() ?? new Date();
     const cutoffMs = now.getTime() - days * 86_400_000;
@@ -443,7 +455,7 @@ export const handlers = {
   },
 
   get_live_vitals(ctx: ToolContext, args: Args<"get_live_vitals">) {
-    const profile = normalizeProfileId(args.profile);
+    const profile = resolveCtxProfile(ctx, args.profile);
     return {
       ...buildLiveVitalsSnapshot(ctx, args.tzOffsetMinutes ?? 360, 0, profile),
       notice: NOTICE,
@@ -451,7 +463,7 @@ export const handlers = {
   },
 
   query_vitals_range(ctx: ToolContext, args: Args<"query_vitals_range">) {
-    const profile = normalizeProfileId(args.profile);
+    const profile = resolveCtxProfile(ctx, args.profile);
     const now = ctx.now?.() ?? new Date();
     const endMs = args.endIso && !Number.isNaN(Date.parse(args.endIso)) ? Date.parse(args.endIso) : now.getTime();
     const hoursBack = args.hoursBack ?? 24;
@@ -616,9 +628,9 @@ export function buildLiveVitalsSnapshot(
   ctx: ToolContext,
   tzOffsetMinutes = 0,
   autoSyncSeconds = 0,
-  profile = DEFAULT_PROFILE_ID,
+  profile?: string,
 ) {
-  const prof = normalizeProfileId(profile);
+  const prof = resolveCtxProfile(ctx, profile);
   const now = ctx.now?.() ?? new Date();
   const clampedOffset = Math.max(-840, Math.min(840, Math.trunc(tzOffsetMinutes)));
   const localDayKey = (iso: string): string => {

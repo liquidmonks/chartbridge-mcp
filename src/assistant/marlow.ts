@@ -32,7 +32,7 @@ const GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta/models
 const OPENAI_CHAT_URL = "https://api.openai.com/v1/chat/completions";
 
 export const AssistantChatRequestSchema = z.object({
-  profile: z.string().trim().min(1).max(64).default("default"),
+  profile: z.string().trim().min(1).max(64).optional(),
   message: z.string().trim().min(1).max(4000),
   history: z
     .array(

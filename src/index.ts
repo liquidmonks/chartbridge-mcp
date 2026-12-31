@@ -15,6 +15,7 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { loadConfig, loadDotEnv, type AppConfig } from "./config.js";
 import { createLogger, type Logger } from "./logger.js";
+import { AccessControlManager } from "./auth/access-control.js";
 import { accessTokenProvider, loginEpic, loginGoogle, loginGoogleCalendar, renewAccessToken, renewalMode } from "./auth/flows.js";
 import {
   EncryptedFileTokenStore,
@@ -101,7 +102,7 @@ function openContext(config: AppConfig) {
     encrypt: config.cacheEncryption,
     ttlHours: config.cacheTtlHours,
   });
-  return { store, cache };
+  return { key, store, cache };
 }
 
 async function main(argv: string[]): Promise<void> {
@@ -285,7 +286,7 @@ async function main(argv: string[]): Promise<void> {
     case "serve": {
       const useHttp = command === "dashboard" || values.http;
       if (values.stdio && useHttp) throw new Error("Choose either --stdio or --http, not both");
-      const { store, cache } = openContext(config);
+      const { key, store, cache } = openContext(config);
       if (values["sync-on-start"]) {
         await syncAll(await buildAdapters(config, store), cache, log);
       }
@@ -301,6 +302,12 @@ async function main(argv: string[]): Promise<void> {
         if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error("Invalid --port");
         const extraAllowedHosts = config.publicHost ? [config.publicHost] : [];
         const extraAllowedOrigins = config.publicHost ? [`https://${config.publicHost}`, `http://${config.publicHost}`] : [];
+        const accessControl = new AccessControlManager({
+          dataDir: config.dataDir,
+          vaultKey: key,
+          envEmailRules: config.envEmailAccessRules,
+          bootstrapMasterAccount: config.bootstrapMasterAccount,
+        });
         const runLiveSync = createCoalescedLiveSyncRunner(async (prof) => {
           const s = await syncGoogleLive(config, store, cache, log, undefined, prof);
           return s ? [s] : [];
@@ -348,6 +355,7 @@ async function main(argv: string[]): Promise<void> {
           extraAllowedOrigins,
           authToken: config.httpAuthToken,
           webGoogleAuth: config.webGoogleAuth,
+          accessControl,
           publicBaseUrl: config.publicHost ? `https://${config.publicHost}` : undefined,
           autoSyncSeconds: config.google ? config.autoSyncSeconds : 0,
           getProfiles,

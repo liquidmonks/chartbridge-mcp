@@ -9,6 +9,7 @@
 export interface LoginRenderOptions {
   googleSignInEnabled?: boolean;
   tokenLoginEnabled?: boolean;
+  accountLoginEnabled?: boolean;
 }
 
 export interface DashboardRenderOptions {
@@ -75,6 +76,7 @@ const escapeHtml = (s: string) =>
 
 export function renderLoginHtml(opts: LoginRenderOptions = {}): string {
   const googleEnabled = Boolean(opts.googleSignInEnabled);
+  const accountEnabled = Boolean(opts.accountLoginEnabled);
   const tokenEnabled = opts.tokenLoginEnabled ?? true;
 
   const googleBtnHtml = googleEnabled
@@ -89,14 +91,27 @@ export function renderLoginHtml(opts: LoginRenderOptions = {}): string {
       </a>`
     : "";
 
-  const tokenFormInner = `<form id="login-form">
-      <input type="password" id="token" placeholder="Paste access token" autocomplete="current-password" required />
+  const accountFormHtml = accountEnabled
+    ? `${googleEnabled ? '<div class="divider"><span>or sign in with ChartBridge login</span></div>' : ""}
+      <form id="account-login-form" class="account-form" action="/api/login" method="POST">
+        <label class="sr-only" for="login-username">Username</label>
+        <input type="text" id="login-username" name="username" placeholder="Username (master or individual)" autocomplete="username" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="next" required />
+        <label class="sr-only" for="login-password">Password</label>
+        <input type="password" id="login-password" name="password" placeholder="Password" autocomplete="current-password" enterkeyhint="done" required />
+        <button type="submit">Sign In</button>
+        <div class="err" id="account-err" role="alert" aria-live="polite"></div>
+      </form>`
+    : "";
+
+  const tokenFormInner = `<form id="login-form" action="/api/login" method="POST">
+      <label class="sr-only" for="token">Private access token</label>
+      <input type="password" id="token" name="token" placeholder="Paste access token" autocomplete="current-password" enterkeyhint="done" required />
       <button type="submit">Unlock Health Hub</button>
-      <div class="err" id="err"></div>
+      <div class="err" id="err" role="alert" aria-live="polite"></div>
     </form>`;
 
   const tokenSectionHtml = tokenEnabled
-    ? googleEnabled
+    ? googleEnabled || accountEnabled
       ? `<details class="token-fallback">
           <summary>Or unlock with private access token</summary>
           <div class="token-fallback-body">${tokenFormInner}</div>
@@ -104,8 +119,8 @@ export function renderLoginHtml(opts: LoginRenderOptions = {}): string {
       : tokenFormInner
     : "";
 
-  const subtitle = googleEnabled
-    ? "Sign in with an authorized Google account to open your encrypted Google Health &amp; LiveWell dashboard."
+  const subtitle = googleEnabled || accountEnabled
+    ? "Sign in with an authorized Master account (all household profiles) or an individual profile-limited login."
     : "Enter your private access token to unlock your encrypted Google Health &amp; LiveWell dashboard.";
 
   return `<!doctype html>
@@ -117,6 +132,7 @@ export function renderLoginHtml(opts: LoginRenderOptions = {}): string {
 <title>ChartBridge — Unlock Your Health Hub</title>
 <style>
   * { box-sizing: border-box; }
+  .sr-only { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; border: 0; white-space: nowrap; }
   body {
     margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px;
     font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif;
@@ -138,7 +154,7 @@ export function renderLoginHtml(opts: LoginRenderOptions = {}): string {
   }
   .logo img { width: 100%; height: 100%; object-fit: cover; display: block; }
   h1 { margin: 0 0 6px; font-size: 22px; font-weight: 700; letter-spacing: -0.02em; color: #1c1917; }
-  p { margin: 0 0 22px; font-size: 13.5px; color: #78716c; line-height: 1.5; }
+  p { margin: 0 0 22px; font-size: 13.5px; color: #57534e; line-height: 1.5; }
   .google-btn {
     width: 100%; padding: 12px 16px; border-radius: 12px; border: 1px solid #d6cec2;
     background: #ffffff; color: #1c1917; text-decoration: none;
@@ -148,28 +164,33 @@ export function renderLoginHtml(opts: LoginRenderOptions = {}): string {
   }
   .google-btn:hover { background: #faf8f5; border-color: #1f7a5c; }
   .google-btn:active { transform: scale(0.99); }
+  .divider {
+    display: flex; align-items: center; gap: 10px; margin: 18px 0 14px;
+    color: #6b645c; font-size: 12px; font-weight: 600;
+  }
+  .divider::before, .divider::after { content: ""; flex: 1; height: 1px; background: #ece5db; }
   .token-fallback { margin-top: 18px; border-top: 1px solid #ece5db; padding-top: 14px; }
   .token-fallback summary {
-    cursor: pointer; font-size: 12.5px; color: #78716c; font-weight: 600; list-style: none; text-align: center;
+    cursor: pointer; font-size: 12.5px; color: #57534e; font-weight: 600; list-style: none; text-align: center;
   }
   .token-fallback summary::-webkit-details-marker { display: none; }
   .token-fallback summary:hover { color: #1f7a5c; }
   .token-fallback-body { margin-top: 14px; }
   input {
-    width: 100%; padding: 12px 14px; border-radius: 12px; font-size: 14px;
+    width: 100%; padding: 12px 14px; border-radius: 12px; font-size: 16px;
     border: 1px solid #d6cec2; background: #faf8f5; color: #1c1917;
-    margin-bottom: 14px; outline: none; transition: border-color 0.2s, box-shadow 0.2s;
+    margin-bottom: 12px; outline: none; transition: border-color 0.2s, box-shadow 0.2s;
   }
-  input:focus { border-color: #1f7a5c; box-shadow: 0 0 0 3px rgba(31, 122, 92, 0.14); }
+  input:focus-visible { border-color: #1f7a5c; box-shadow: 0 0 0 3px rgba(31, 122, 92, 0.18); }
   button {
-    width: 100%; padding: 12px 16px; border-radius: 12px; border: none; cursor: pointer;
+    width: 100%; min-height: 48px; padding: 12px 16px; border-radius: 12px; border: none; cursor: pointer;
     background: #1f7a5c; color: #ffffff;
     font-weight: 700; font-size: 14px; transition: background 0.15s, transform 0.1s;
   }
   button:hover { background: #19644b; }
   button:active { transform: scale(0.99); }
-  .err { color: #d94848; font-size: 13px; margin-top: 12px; min-height: 18px; }
-  .legal { margin-top: 14px; display: flex; justify-content: center; gap: 14px; font-size: 12px; color: #78716c; }
+  .err { color: #d94848; font-size: 13px; margin-top: 10px; min-height: 16px; }
+  .legal { margin-top: 14px; display: flex; justify-content: center; gap: 14px; font-size: 12px; color: #57534e; }
   .legal a { color: #1f7a5c; text-decoration: none; font-weight: 600; }
   .legal a:hover { text-decoration: underline; }
 </style>
@@ -182,6 +203,7 @@ export function renderLoginHtml(opts: LoginRenderOptions = {}): string {
     <h1>ChartBridge</h1>
     <p>${subtitle}</p>
     ${googleBtnHtml}
+    ${accountFormHtml}
     ${tokenSectionHtml}
     <div class="legal">
       <a href="/privacy">Privacy Policy</a>
@@ -190,6 +212,27 @@ export function renderLoginHtml(opts: LoginRenderOptions = {}): string {
     </div>
   </main>
 <script>
+const accountForm = document.getElementById("account-login-form");
+if (accountForm) {
+  accountForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const err = document.getElementById("account-err");
+    err.textContent = "";
+    const username = document.getElementById("login-username").value.trim();
+    const password = document.getElementById("login-password").value;
+    const res = await fetch("/api/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username, password }),
+    });
+    if (res.ok) {
+      location.reload();
+    } else {
+      const data = await res.json().catch(() => ({}));
+      err.textContent = data.error || "Invalid username or password.";
+    }
+  });
+}
 const loginForm = document.getElementById("login-form");
 if (loginForm) {
   loginForm.addEventListener("submit", async (e) => {
@@ -811,6 +854,16 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
     .marlow-size-btn { display: inline-flex; align-items: center; justify-content: center; }
     .marlow-icon-btn { min-width: 44px; min-height: 44px; }
   }
+  .access-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; margin-top: 14px; }
+  .access-form { display: flex; flex-direction: column; gap: 10px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 14px; padding: 14px; margin-top: 12px; }
+  .access-form input[type="text"], .access-form input[type="email"], .access-form input[type="password"], .access-form select {
+    width: 100%; padding: 9px 12px; border-radius: 10px; border: 1px solid var(--border-strong);
+    background: var(--surface); color: var(--text); font-size: 13px; font-family: inherit;
+  }
+  .access-checks { display: flex; flex-wrap: wrap; gap: 10px; font-size: 12.5px; color: var(--text); }
+  .access-checks label { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; font-weight: 600; }
+  .pill.role-master { border-color: rgba(31, 122, 92, 0.35); color: var(--sage); background: var(--sage-soft); font-weight: 600; }
+  .pill.role-scoped { border-color: var(--border-strong); color: var(--text); font-weight: 600; }
 </style>
 </head>
 <body>
@@ -828,6 +881,7 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
     </div>
     <div class="controls">
       <div class="profile-switcher hidden" id="profile-switcher" role="group" aria-label="Switch health profile"></div>
+      <span class="pill hidden" id="pill-viewer"></span>
       <span class="pill" id="pill-google"><span class="dot"></span>Google Health</span>
       <span class="pill" id="pill-epic"><span class="dot"></span>Epic / LiveWell</span>
       <button class="primary" id="btn-live-sync">
@@ -845,7 +899,8 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
     <button class="tab active" data-tab="google">Live &amp; Google Health</button>
     <button class="tab" data-tab="chart">Medical Chart (LiveWell)</button>
     <button class="tab" data-tab="search">Search Records</button>
-    <button class="tab" data-tab="agents">Connect AI Agents</button>
+    <button class="tab" id="tab-btn-agents" data-tab="agents">Connect AI Agents</button>
+    <button class="tab hidden" id="tab-btn-access" data-tab="access">Accounts &amp; Access</button>
     <button class="tab" data-tab="tutorial">Tutorial &amp; Features</button>
   </nav>
 
@@ -1070,6 +1125,55 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
     </div>
   </section>
 
+  <section id="view-access" class="hidden">
+    <div class="panel">
+      <h3>Household Accounts &amp; Profile-Scoped Logins</h3>
+      <p style="color:var(--muted); font-size:13.5px; margin:0;">
+        <strong>Master accounts</strong> can view and compare every household profile and manage logins. <strong>Individual profile-limited accounts</strong> can view, search, and ask Marlow <em>only</em> about their assigned profile(s)—every other profile is hidden and blocked at the encrypted database layer.
+      </p>
+      <div class="access-grid">
+        <div>
+          <h4 style="margin:6px 0 8px; font-size:14.5px;">Authorized Google Sign-In Accounts</h4>
+          <div id="access-emails-table"><div class="empty">Loading Google Sign-In rules...</div></div>
+          <form class="access-form" id="access-email-form" action="/api/admin/access" method="POST">
+            <strong style="font-size:13px;">Add or Update Google Account Access</strong>
+            <input type="email" id="access-email-input" name="email" aria-label="Google email address" placeholder="Google email (e.g. family@gmail.com)" autocomplete="off" spellcheck="false" required />
+            <input type="text" id="access-email-label" name="label" aria-label="Display label" placeholder="Display label (optional, e.g. Ariane)" autocomplete="off" />
+            <select id="access-email-role" name="role" aria-label="Google account access role">
+              <option value="scoped">Individual — Selected Profile(s) Only</option>
+              <option value="master">Master — Access All Profiles</option>
+            </select>
+            <div class="access-checks" id="access-email-profiles"></div>
+            <div style="display:flex; align-items:center; gap:10px;">
+              <button type="submit" class="primary">Save Google Rule</button>
+              <span class="toast" id="access-email-msg" role="status" aria-live="polite"></span>
+            </div>
+          </form>
+        </div>
+
+        <div>
+          <h4 style="margin:6px 0 8px; font-size:14.5px;">Username &amp; Password Logins</h4>
+          <div id="access-accounts-table"><div class="empty">Loading username/password logins...</div></div>
+          <form class="access-form" id="access-account-form" action="/api/admin/access" method="POST">
+            <strong style="font-size:13px;">Create or Update Username &amp; Password Login</strong>
+            <input type="text" id="access-acc-username" name="username" aria-label="Login username" placeholder="Username (e.g. joe, dahlia, ariane)" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" required />
+            <input type="password" id="access-acc-password" name="password" aria-label="Login password" placeholder="Password (min 8 chars; leave blank to keep existing)" autocomplete="new-password" />
+            <input type="text" id="access-acc-label" name="label" aria-label="Display label" placeholder="Display label (optional)" autocomplete="off" />
+            <select id="access-acc-role" name="role" aria-label="Login account access role">
+              <option value="scoped">Individual — Selected Profile(s) Only</option>
+              <option value="master">Master — Access All Profiles</option>
+            </select>
+            <div class="access-checks" id="access-acc-profiles"></div>
+            <div style="display:flex; align-items:center; gap:10px;">
+              <button type="submit" class="primary">Save Login Account</button>
+              <span class="toast" id="access-acc-msg" role="status" aria-live="polite"></span>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <div class="banner" style="margin-top:26px;">
     <strong>Private &amp; Read-Only:</strong> Encrypted at rest with AES-256-GCM. ChartBridge is not a medical device—always verify clinical decisions with a licensed healthcare professional.
   </div>
@@ -1140,6 +1244,7 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
   let currentDays = 30;
   let currentProfile = "default";
   let profilesList = [];
+  let currentViewer = null;
   let onProfileSwitchedHook = null;
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
@@ -1171,6 +1276,7 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
 
   function updateDisconnectedBanner() {
     const active = profilesList.find((p) => p.id === currentProfile);
+    const isScopedViewer = currentViewer && currentViewer.role === "scoped";
     const banner = document.getElementById("profile-disconnected-banner");
     if (banner) {
       if (active && !active.connected.googleHealth) {
@@ -1178,6 +1284,10 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
           banner.innerHTML =
             "<strong>" + esc(active.label) + " — Clinical-only demo profile.</strong> " +
             "Wearable sleep and step data are intentionally omitted on this profile to demonstrate source-aware medical chart guidance.";
+        } else if (isScopedViewer) {
+          banner.innerHTML =
+            "<strong>" + esc(active.label) + " — Google Health wearables not connected yet.</strong> " +
+            "This profile currently shows clinical LiveWell records. Ask the household Master administrator to connect Google Health wearables if desired.";
         } else {
           const flag = active.isDefault ? "" : " --profile " + esc(active.id);
           banner.innerHTML =
@@ -1197,6 +1307,10 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
           epicBanner.innerHTML =
             "<strong>" + esc(active.label) + " — Wearable-only demo profile.</strong> " +
             "Clinical LiveWell chart records are omitted on this demo profile.";
+        } else if (isScopedViewer) {
+          epicBanner.innerHTML =
+            "<strong>" + esc(active.label) + " — LiveWell medical chart not connected yet.</strong> " +
+            "Ask the household Master administrator to authorize LiveWell access for " + esc(active.label) + ".";
         } else {
           const eflag = active.isDefault ? "" : " --profile " + esc(active.id);
           epicBanner.innerHTML =
@@ -1246,24 +1360,235 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
     });
   }
 
+  function applyViewerScopeUi() {
+    const viewerPill = document.getElementById("pill-viewer");
+    const accessTabBtn = document.getElementById("tab-btn-access");
+    const agentsTabBtn = document.getElementById("tab-btn-agents");
+    if (!currentViewer || IS_DEMO) {
+      if (viewerPill) viewerPill.classList.add("hidden");
+      if (accessTabBtn) accessTabBtn.classList.add("hidden");
+      return;
+    }
+    if (viewerPill && currentViewer.subject !== "local") {
+      viewerPill.classList.remove("hidden", "role-master", "role-scoped");
+      if (currentViewer.role === "master") {
+        viewerPill.classList.add("role-master");
+        viewerPill.textContent = "Master · All Profiles";
+        viewerPill.title = "Signed in as " + currentViewer.subject + " (Master access to all profiles)";
+      } else {
+        viewerPill.classList.add("role-scoped");
+        const names = profilesList.map((p) => p.label).join(", ") || "Scoped";
+        viewerPill.textContent = "Access · " + names;
+        viewerPill.title = "Signed in as " + currentViewer.subject + " (limited to " + names + ")";
+      }
+    }
+    if (currentViewer.role === "master") {
+      if (accessTabBtn) accessTabBtn.classList.remove("hidden");
+      if (agentsTabBtn) agentsTabBtn.classList.remove("hidden");
+    } else {
+      if (accessTabBtn) accessTabBtn.classList.add("hidden");
+      if (agentsTabBtn) agentsTabBtn.classList.add("hidden");
+    }
+  }
+
+  let adminProfilesCatalog = [];
+  function renderProfileCheckboxes(containerId, selectId) {
+    const wrap = document.getElementById(containerId);
+    const sel = document.getElementById(selectId);
+    if (!wrap || !sel) return;
+    const isMaster = sel.value === "master";
+    wrap.classList.toggle("hidden", isMaster);
+    const catalog = adminProfilesCatalog.length > 0 ? adminProfilesCatalog : profilesList;
+    wrap.innerHTML = catalog.map((p, idx) =>
+      '<label><input type="checkbox" value="' + esc(p.id) + '"' + (idx === 0 ? " checked" : "") + " /> " + esc(p.label) + " (<code>" + esc(p.id) + "</code>)</label>"
+    ).join("");
+  }
+
+  async function loadAdminAccess() {
+    if (IS_DEMO || !currentViewer || currentViewer.role !== "master") return;
+    try {
+      const res = await fetch("/api/admin/access", { cache: "no-store" });
+      if (!res.ok) return;
+      const data = await res.json();
+      adminProfilesCatalog = Array.isArray(data.profiles) ? data.profiles : profilesList;
+      renderProfileCheckboxes("access-email-profiles", "access-email-role");
+      renderProfileCheckboxes("access-acc-profiles", "access-acc-role");
+      renderAdminAccessTables(data.emailRules || [], data.accounts || []);
+    } catch {}
+  }
+
+  function formatScopeBadge(role, allowedProfiles) {
+    if (role === "master" || allowedProfiles === "*") {
+      return '<span class="badge active">Master · All profiles</span>';
+    }
+    const list = Array.isArray(allowedProfiles) ? allowedProfiles : [];
+    const labels = list.map((id) => {
+      const found = (adminProfilesCatalog || []).find((p) => p.id === id);
+      return found ? found.label : id;
+    });
+    return '<span class="badge">Limited · ' + esc(labels.join(", ")) + "</span>";
+  }
+
+  function renderAdminAccessTables(emailRules, accounts) {
+    const emailsEl = document.getElementById("access-emails-table");
+    if (emailsEl) {
+      if (!emailRules.length) {
+        emailsEl.innerHTML = '<div class="empty">No Google Sign-In email rules configured yet.</div>';
+      } else {
+        emailsEl.innerHTML =
+          "<table><thead><tr><th>Google Email</th><th>Access Scope</th><th></th></tr></thead><tbody>" +
+          emailRules.map((r) =>
+            "<tr><td><strong>" + esc(r.email) + "</strong>" + (r.label ? " <span style='color:var(--muted)'>(" + esc(r.label) + ")</span>" : "") + "</td>" +
+            "<td>" + formatScopeBadge(r.role, r.allowedProfiles) + "</td>" +
+            "<td style='text-align:right'>" +
+            (r.lockedMaster
+              ? "<span style='font-size:11px;color:var(--subtle)'>Env Master</span>"
+              : '<button type="button" data-del-email="' + esc(r.email) + '" style="padding:4px 9px;font-size:11.5px;">Remove</button>') +
+            "</td></tr>"
+          ).join("") +
+          "</tbody></table>";
+        emailsEl.querySelectorAll("[data-del-email]").forEach((btn) => {
+          btn.addEventListener("click", async () => {
+            const email = btn.getAttribute("data-del-email");
+            if (!email) return;
+            const res = await fetch("/api/admin/access", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ action: "delete_email", email }),
+            });
+            const out = await res.json().catch(() => ({}));
+            if (res.ok) renderAdminAccessTables(out.emailRules || [], out.accounts || []);
+          });
+        });
+      }
+    }
+
+    const accEl = document.getElementById("access-accounts-table");
+    if (accEl) {
+      if (!accounts.length) {
+        accEl.innerHTML = '<div class="empty">No username/password accounts created yet. Create a Master or individual login below.</div>';
+      } else {
+        accEl.innerHTML =
+          "<table><thead><tr><th>Username</th><th>Access Scope</th><th></th></tr></thead><tbody>" +
+          accounts.map((a) =>
+            "<tr><td><strong>" + esc(a.username) + "</strong>" + (a.label ? " <span style='color:var(--muted)'>(" + esc(a.label) + ")</span>" : "") + "</td>" +
+            "<td>" + formatScopeBadge(a.role, a.allowedProfiles) + "</td>" +
+            '<td style="text-align:right"><button type="button" data-del-acc="' + esc(a.username) + '" style="padding:4px 9px;font-size:11.5px;">Remove</button></td></tr>'
+          ).join("") +
+          "</tbody></table>";
+        accEl.querySelectorAll("[data-del-acc]").forEach((btn) => {
+          btn.addEventListener("click", async () => {
+            const username = btn.getAttribute("data-del-acc");
+            if (!username) return;
+            const res = await fetch("/api/admin/access", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ action: "delete_account", username }),
+            });
+            const out = await res.json().catch(() => ({}));
+            if (res.ok) renderAdminAccessTables(out.emailRules || [], out.accounts || []);
+          });
+        });
+      }
+    }
+  }
+
+  const emailRoleSel = document.getElementById("access-email-role");
+  if (emailRoleSel) emailRoleSel.addEventListener("change", () => renderProfileCheckboxes("access-email-profiles", "access-email-role"));
+  const accRoleSel = document.getElementById("access-acc-role");
+  if (accRoleSel) accRoleSel.addEventListener("change", () => renderProfileCheckboxes("access-acc-profiles", "access-acc-role"));
+
+  const emailFormEl = document.getElementById("access-email-form");
+  if (emailFormEl) {
+    emailFormEl.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const msg = document.getElementById("access-email-msg");
+      msg.textContent = "";
+      const email = document.getElementById("access-email-input").value.trim();
+      const label = document.getElementById("access-email-label").value.trim();
+      const roleVal = document.getElementById("access-email-role").value;
+      const checked = Array.from(document.querySelectorAll("#access-email-profiles input:checked")).map((el) => el.value);
+      const allowedProfiles = roleVal === "master" ? "*" : checked;
+      const res = await fetch("/api/admin/access", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "upsert_email", email, label: label || undefined, allowedProfiles }),
+      });
+      const out = await res.json().catch(() => ({}));
+      if (res.ok) {
+        document.getElementById("access-email-input").value = "";
+        document.getElementById("access-email-label").value = "";
+        msg.textContent = "Saved!";
+        renderAdminAccessTables(out.emailRules || [], out.accounts || []);
+      } else {
+        msg.textContent = out.error || "Could not save";
+      }
+    });
+  }
+
+  const accFormEl = document.getElementById("access-account-form");
+  if (accFormEl) {
+    accFormEl.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const msg = document.getElementById("access-acc-msg");
+      msg.textContent = "";
+      const username = document.getElementById("access-acc-username").value.trim();
+      const password = document.getElementById("access-acc-password").value;
+      const label = document.getElementById("access-acc-label").value.trim();
+      const roleVal = document.getElementById("access-acc-role").value;
+      const checked = Array.from(document.querySelectorAll("#access-acc-profiles input:checked")).map((el) => el.value);
+      const allowedProfiles = roleVal === "master" ? "*" : checked;
+      const res = await fetch("/api/admin/access", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "upsert_account",
+          username,
+          password: password || undefined,
+          label: label || undefined,
+          allowedProfiles,
+        }),
+      });
+      const out = await res.json().catch(() => ({}));
+      if (res.ok) {
+        document.getElementById("access-acc-username").value = "";
+        document.getElementById("access-acc-password").value = "";
+        document.getElementById("access-acc-label").value = "";
+        msg.textContent = "Saved!";
+        renderAdminAccessTables(out.emailRules || [], out.accounts || []);
+      } else {
+        msg.textContent = out.error || "Could not save";
+      }
+    });
+  }
+
   async function loadProfiles() {
     try {
       const urlProfile = new URLSearchParams(location.search).get("profile");
       const savedProfile = safeStorageGet("cb_profile");
-      const desired = (urlProfile || savedProfile || "default").trim().toLowerCase();
+      const desired = (urlProfile || savedProfile || "").trim().toLowerCase();
       const res = await fetch(API_BASE + "/profiles", { cache: "no-store" });
       if (res.ok) {
         const data = await res.json();
         profilesList = Array.isArray(data.profiles) ? data.profiles : [];
-        if (profilesList.some((p) => p.id === desired)) {
+        currentViewer = data.viewer || null;
+        const fallbackProf =
+          (currentViewer && currentViewer.defaultProfile) ||
+          (profilesList[0] && profilesList[0].id) ||
+          "default";
+        if (desired && profilesList.some((p) => p.id === desired)) {
           currentProfile = desired;
         } else {
-          currentProfile = "default";
+          currentProfile = fallbackProf;
         }
         safeStorageSet("cb_profile", currentProfile);
         syncProfileUrl(currentProfile);
+        applyViewerScopeUi();
         renderProfileSwitcher();
         updateDisconnectedBanner();
+        if (currentViewer && currentViewer.role === "master" && !IS_DEMO) {
+          void loadAdminAccess();
+        }
       }
     } catch {}
   }
@@ -1640,9 +1965,13 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
       document.querySelectorAll(".tab").forEach((b) => b.classList.remove("active"));
       btn.classList.add("active");
       const target = btn.dataset.tab;
-      ["google", "chart", "search", "agents", "tutorial"].forEach((t) => {
-        document.getElementById("view-" + t).classList.toggle("hidden", t !== target);
+      ["google", "chart", "search", "agents", "access", "tutorial"].forEach((t) => {
+        const el = document.getElementById("view-" + t);
+        if (el) el.classList.toggle("hidden", t !== target);
       });
+      if (target === "access" && currentViewer && currentViewer.role === "master" && !IS_DEMO) {
+        void loadAdminAccess();
+      }
     });
   });
 
@@ -2073,15 +2402,19 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
     const ctx = marlowContexts[currentProfile];
     const activeProf = (profilesList || []).find((p) => p.id === currentProfile);
     const label = (ctx && ctx.activeProfile && ctx.activeProfile.label) || (activeProf && activeProf.label) || "Primary";
-    marlowScopeLine.textContent = "Viewing " + label + "'s records · Family access ready";
-    if (marlowLauncherSub) {
-      marlowLauncherSub.textContent = label + " & family guide";
-    }
-    marlowInput.placeholder = "Ask Marlow about " + label + " (or family)...";
-
     const household = (ctx && Array.isArray(ctx.householdProfiles) && ctx.householdProfiles.length > 0)
       ? ctx.householdProfiles
       : (profilesList || []);
+    const multiProfile = household.length > 1;
+    marlowScopeLine.textContent = multiProfile
+      ? "Viewing " + label + "'s records · Family access ready"
+      : "Viewing " + label + "'s records";
+    if (marlowLauncherSub) {
+      marlowLauncherSub.textContent = multiProfile ? label + " & family guide" : label + "'s health guide";
+    }
+    marlowInput.placeholder = multiProfile
+      ? "Ask Marlow about " + label + " (or family)..."
+      : "Ask Marlow about " + label + "...";
     if (household.length > 1) {
       marlowProfilesEl.innerHTML =
         '<span class="marlow-profiles-label">Focus:</span>' +

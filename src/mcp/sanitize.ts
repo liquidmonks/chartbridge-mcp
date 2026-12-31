@@ -60,6 +60,7 @@ export function safeErrorMessage(err: unknown): string {
       "OAuthError",
       "ZodError",
       "ToolInputError",
+      "ProfileAccessDeniedError",
       "GoogleHealthError",
       "ReauthRequiredError",
       "PharmacyNotImplementedError",
