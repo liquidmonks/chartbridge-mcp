@@ -153,7 +153,7 @@ export function createSyntheticDemoContext(nowFn: () => Date = () => new Date())
       codes: [],
       status: "active",
       dose: "10 mg",
-      frequency: "1 time(s) per d",
+      frequency: "Once daily",
       route: "Oral",
       prescriber: "Dr. Jordan Rivera (Demo)",
       authoredOn: "2026-06-15",
@@ -282,6 +282,28 @@ export function createSyntheticDemoContext(nowFn: () => Date = () => new Date())
       route: "Oral",
       authoredOn: "2026-07-12",
       attribution: { source: "epic-fhir", sourceRef: "MedicationRequest/demo-claire-1", fetchedAt: isoAt },
+    },
+  ];
+  claireEpic.allergies = [
+    {
+      id: "demo-claire-allergy-1",
+      substance: "Sulfonamides (Synthetic Demo)",
+      codes: [],
+      clinicalStatus: "active",
+      criticality: "low",
+      reactions: ["Hives"],
+      recordedDate: "2019-08-14",
+      attribution: { source: "epic-fhir", sourceRef: "AllergyIntolerance/demo-claire-1", fetchedAt: isoAt },
+    },
+  ];
+  claireEpic.conditions = [
+    {
+      id: "demo-claire-cond-1",
+      display: "Hypothyroidism, stable on replacement (Synthetic)",
+      codes: [],
+      clinicalStatus: "active",
+      onsetDate: "2022-11-04",
+      attribution: { source: "epic-fhir", sourceRef: "Condition/demo-claire-1", fetchedAt: isoAt },
     },
   ];
   claireEpic.immunizations = [
