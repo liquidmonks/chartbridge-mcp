@@ -9,6 +9,8 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { z } from "zod";
 import type { FetchLike } from "../auth/oauth.js";
+import { createSyntheticDemoContext } from "../assistant/demo.js";
+import { getAssistantContextSummary, runMarlowChat } from "../assistant/marlow.js";
 import {
   OAUTH_TX_COOKIE,
   beginWebGoogleSignIn,
@@ -20,6 +22,7 @@ import {
   verifyEmailSessionCookieValue,
   type WebGoogleAuthConfig,
 } from "../auth/web-auth.js";
+import type { AssistantConfig } from "../config.js";
 import type { Logger } from "../logger.js";
 import { mergeProfiles, normalizeProfileId } from "../profiles.js";
 import {
@@ -235,6 +238,10 @@ export interface HttpOptions {
   onLiveSync?: (profile?: string) => Promise<Array<{ source: string; profile?: string; ok: boolean; error?: string; counts?: Record<string, number>; warnings: string[] }>>;
   /** Optional full sync callback triggered by POST /api/sync from the dashboard. */
   onSync?: (profile?: string) => Promise<Array<{ source: string; profile?: string; ok: boolean; error?: string; counts?: Record<string, number>; warnings: string[] }>>;
+  /** Optional BYOK LLM configuration for Marlow (the floating ChartBridge health guide). */
+  assistant?: AssistantConfig;
+  /** Optional custom fetch implementation for Marlow LLM calls (tests). */
+  assistantFetch?: FetchLike;
 }
 
 function safeEqual(a: string, b: string): boolean {
@@ -320,6 +327,17 @@ export async function startHttp(ctx: ToolContext, log: Logger, opts: HttpOptions
   const maxBody = opts.maxBodyBytes ?? 1_000_000;
   const authToken = opts.authToken;
   const appIcon = loadAppIcon();
+  const assistantCfg: AssistantConfig = opts.assistant ?? {
+    geminiApiKey: undefined,
+    openaiApiKey: undefined,
+    model: undefined,
+    timeZone: "America/Chicago",
+  };
+  let demoEnv: ReturnType<typeof createSyntheticDemoContext> | undefined;
+  const getDemoCtx = (): ToolContext => {
+    if (!demoEnv) demoEnv = createSyntheticDemoContext(ctx.now);
+    return demoEnv.ctx;
+  };
 
   const httpServer = createHttpServer(async (req, res) => {
     const port = (httpServer.address() as { port: number }).port;
@@ -361,6 +379,19 @@ export async function startHttp(ctx: ToolContext, log: Logger, opts: HttpOptions
       }
       const html = url.pathname === "/privacy" ? renderPrivacyHtml() : renderTermsHtml();
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": DASHBOARD_CSP }).end(html);
+      return;
+    }
+
+    // Zero-PHI synthetic showcase sandbox (`/demo`) for safe UI & Marlow testing without patient data.
+    if (url.pathname === "/demo") {
+      if (req.method !== "GET") {
+        res.writeHead(405, { Allow: "GET", "Content-Type": "application/json" }).end(JSON.stringify({ error: "Method not allowed" }));
+        return;
+      }
+      const mcpUrl = `${opts.publicBaseUrl ?? `http://${opts.host}:${port}`}/mcp`;
+      res
+        .writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": DASHBOARD_CSP })
+        .end(renderDashboardHtml(mcpUrl, { showSignOut: false, apiBase: "/api/demo", demoBanner: true }));
       return;
     }
 
@@ -497,191 +528,242 @@ export async function startHttp(ctx: ToolContext, log: Logger, opts: HttpOptions
       return;
     }
 
-    // Read-only dashboard APIs & manual sync (all require auth when auth is enabled).
-    if (
-      url.pathname === "/api/profiles" ||
-      url.pathname === "/api/live" ||
-      url.pathname === "/api/detail" ||
-      url.pathname === "/api/overview" ||
-      url.pathname === "/api/records" ||
-      url.pathname === "/api/search" ||
-      url.pathname === "/api/sync"
-    ) {
-      if (!isAuthorizedRequest(req, authToken, webGoogleAuth)) {
+    // Read-only dashboard APIs, Marlow assistant, & manual sync (all `/api/*` require auth; `/api/demo/*` uses synthetic in-memory sandbox).
+    const isDemoApi = url.pathname.startsWith("/api/demo/");
+    const apiPath = isDemoApi ? `/api/${url.pathname.slice("/api/demo/".length)}` : url.pathname;
+    const isDashboardApi =
+      apiPath === "/api/profiles" ||
+      apiPath === "/api/live" ||
+      apiPath === "/api/detail" ||
+      apiPath === "/api/overview" ||
+      apiPath === "/api/records" ||
+      apiPath === "/api/search" ||
+      apiPath === "/api/sync" ||
+      apiPath === "/api/assistant/context" ||
+      apiPath === "/api/assistant/chat";
+
+    if (isDashboardApi) {
+      if (!isDemoApi && !isAuthorizedRequest(req, authToken, webGoogleAuth)) {
         res.writeHead(401, { "Content-Type": "application/json" }).end(JSON.stringify({ error: "Unauthorized" }));
         return;
       }
-    }
+      const activeCtx = isDemoApi ? getDemoCtx() : ctx;
 
-    if (url.pathname === "/api/profiles") {
-      if (req.method !== "GET") {
-        res.writeHead(405, { Allow: "GET", "Content-Type": "application/json" }).end(JSON.stringify({ error: "Method not allowed" }));
+      const parseQueryProfile = (): string | undefined => {
+        const raw = url.searchParams.get("profile");
+        if (raw === null || raw === "") return undefined;
+        return normalizeProfileId(raw);
+      };
+
+      if (apiPath === "/api/profiles") {
+        if (req.method !== "GET") {
+          res.writeHead(405, { Allow: "GET", "Content-Type": "application/json" }).end(JSON.stringify({ error: "Method not allowed" }));
+          return;
+        }
+        const profiles: ProfileStatus[] =
+          !isDemoApi && opts.getProfiles
+            ? await opts.getProfiles()
+            : mergeProfiles(activeCtx.profiles ?? [], activeCtx.reader.listProfiles?.() ?? []).map((p) => {
+                const states = activeCtx.reader.syncStates(p.id);
+                const googleSync = states.find((s) => s.source === "google-health");
+                const epicSync = states.find((s) => s.source === "epic-fhir");
+                return {
+                  id: p.id,
+                  label: p.label,
+                  isDefault: p.isDefault,
+                  connected: { googleHealth: Boolean(googleSync), epic: Boolean(epicSync) },
+                  lastSyncAt: googleSync?.lastSyncAt ?? epicSync?.lastSyncAt ?? null,
+                };
+              });
+        res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ profiles }));
         return;
       }
-      const profiles: ProfileStatus[] = opts.getProfiles
-        ? await opts.getProfiles()
-        : mergeProfiles(ctx.profiles ?? [], ctx.reader.listProfiles?.() ?? []).map((p) => {
-            const states = ctx.reader.syncStates(p.id);
-            const googleSync = states.find((s) => s.source === "google-health");
-            const epicSync = states.find((s) => s.source === "epic-fhir");
-            return {
-              id: p.id,
-              label: p.label,
-              isDefault: p.isDefault,
-              connected: { googleHealth: Boolean(googleSync), epic: Boolean(epicSync) },
-              lastSyncAt: googleSync?.lastSyncAt ?? epicSync?.lastSyncAt ?? null,
-            };
+
+      if (apiPath === "/api/assistant/context") {
+        if (req.method !== "GET") {
+          res.writeHead(405, { Allow: "GET", "Content-Type": "application/json" }).end(JSON.stringify({ error: "Method not allowed" }));
+          return;
+        }
+        try {
+          const profile = parseQueryProfile();
+          const summary = getAssistantContextSummary(activeCtx, assistantCfg, profile, isDemoApi);
+          res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(summary));
+        } catch (err) {
+          res.writeHead(400, { "Content-Type": "application/json" }).end(JSON.stringify({ error: err instanceof Error ? err.message : safeErrorMessage(err) }));
+        }
+        return;
+      }
+
+      if (apiPath === "/api/assistant/chat") {
+        if (req.method !== "POST") {
+          res.writeHead(405, { Allow: "POST", "Content-Type": "application/json" }).end(JSON.stringify({ error: "Method not allowed" }));
+          return;
+        }
+        let body: unknown;
+        try {
+          body = await readJsonBody(req, Math.min(maxBody, 128_000));
+        } catch {
+          res.writeHead(400, { "Content-Type": "application/json" }).end(JSON.stringify({ error: "Invalid JSON body" }));
+          return;
+        }
+        try {
+          const reply = await runMarlowChat(activeCtx, assistantCfg, body, {
+            log,
+            fetchImpl: opts.assistantFetch,
+            forceLocal: isDemoApi,
           });
-      res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ profiles }));
-      return;
-    }
-
-    const parseQueryProfile = (): string | undefined => {
-      const raw = url.searchParams.get("profile");
-      if (raw === null || raw === "") return undefined;
-      return normalizeProfileId(raw);
-    };
-
-    if (url.pathname === "/api/detail") {
-      if (req.method !== "GET") {
-        res.writeHead(405, { Allow: "GET", "Content-Type": "application/json" }).end(JSON.stringify({ error: "Method not allowed" }));
+          res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(reply));
+        } catch (err) {
+          res.writeHead(400, { "Content-Type": "application/json" }).end(JSON.stringify({ error: err instanceof Error ? err.message.slice(0, 240) : "Assistant request failed" }));
+        }
         return;
       }
-      const type = url.searchParams.get("type") ?? "";
-      const rawHours = Number(url.searchParams.get("hours") ?? "24");
-      const rawBucket = url.searchParams.get("bucketMinutes");
-      const bucketMinutes = rawBucket ? Number(rawBucket) : undefined;
-      try {
-        const profile = parseQueryProfile();
-        const result = runTool("query_vitals_range", ctx, {
-          profile,
-          type,
-          hoursBack: Number.isFinite(rawHours) ? Math.min(Math.max(rawHours, 0.5), 24 * 3650) : 24,
-          bucketMinutes: bucketMinutes && Number.isInteger(bucketMinutes) ? bucketMinutes : undefined,
-          limit: 200,
-        });
-        res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(result));
-      } catch (err) {
-        res.writeHead(400, { "Content-Type": "application/json" }).end(JSON.stringify({ error: safeErrorMessage(err) }));
-      }
-      return;
-    }
 
-    if (url.pathname === "/api/live") {
-      if (req.method !== "GET") {
-        res.writeHead(405, { Allow: "GET", "Content-Type": "application/json" }).end(JSON.stringify({ error: "Method not allowed" }));
+      if (apiPath === "/api/detail") {
+        if (req.method !== "GET") {
+          res.writeHead(405, { Allow: "GET", "Content-Type": "application/json" }).end(JSON.stringify({ error: "Method not allowed" }));
+          return;
+        }
+        const type = url.searchParams.get("type") ?? "";
+        const rawHours = Number(url.searchParams.get("hours") ?? "24");
+        const rawBucket = url.searchParams.get("bucketMinutes");
+        const bucketMinutes = rawBucket ? Number(rawBucket) : undefined;
+        try {
+          const profile = parseQueryProfile();
+          const result = runTool("query_vitals_range", activeCtx, {
+            profile,
+            type,
+            hoursBack: Number.isFinite(rawHours) ? Math.min(Math.max(rawHours, 0.5), 24 * 3650) : 24,
+            bucketMinutes: bucketMinutes && Number.isInteger(bucketMinutes) ? bucketMinutes : undefined,
+            limit: 200,
+          });
+          res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(result));
+        } catch (err) {
+          res.writeHead(400, { "Content-Type": "application/json" }).end(JSON.stringify({ error: safeErrorMessage(err) }));
+        }
         return;
       }
-      let profile: string | undefined;
-      try {
-        profile = parseQueryProfile();
-      } catch (err) {
-        res.writeHead(400, { "Content-Type": "application/json" }).end(JSON.stringify({ error: safeErrorMessage(err) }));
-        return;
-      }
-      const rawTz = Number(url.searchParams.get("tzOffsetMinutes") ?? "0");
-      const tzOffset = Number.isFinite(rawTz) ? rawTz : 0;
-      const wantFresh = url.searchParams.get("fresh") === "1";
-      const force = url.searchParams.get("force") === "1";
-      if ((wantFresh || force) && opts.onLiveSync) {
-        const googleSync = ctx.reader.syncStates(profile).find((s) => s.source === "google-health");
-        const ageMs = googleSync ? Date.now() - Date.parse(googleSync.lastSyncAt) : Infinity;
-        if (force || ageMs > 45_000) {
-          try {
-            await opts.onLiveSync(profile);
-          } catch (err) {
-            log.warn("on-demand live sync failed", { profile, error: safeErrorMessage(err) });
+
+      if (apiPath === "/api/live") {
+        if (req.method !== "GET") {
+          res.writeHead(405, { Allow: "GET", "Content-Type": "application/json" }).end(JSON.stringify({ error: "Method not allowed" }));
+          return;
+        }
+        let profile: string | undefined;
+        try {
+          profile = parseQueryProfile();
+        } catch (err) {
+          res.writeHead(400, { "Content-Type": "application/json" }).end(JSON.stringify({ error: safeErrorMessage(err) }));
+          return;
+        }
+        const rawTz = Number(url.searchParams.get("tzOffsetMinutes") ?? "0");
+        const tzOffset = Number.isFinite(rawTz) ? rawTz : 0;
+        const wantFresh = url.searchParams.get("fresh") === "1";
+        const force = url.searchParams.get("force") === "1";
+        if (!isDemoApi && (wantFresh || force) && opts.onLiveSync) {
+          const googleSync = activeCtx.reader.syncStates(profile).find((s) => s.source === "google-health");
+          const ageMs = googleSync ? Date.now() - Date.parse(googleSync.lastSyncAt) : Infinity;
+          if (force || ageMs > 45_000) {
+            try {
+              await opts.onLiveSync(profile);
+            } catch (err) {
+              log.warn("on-demand live sync failed", { profile, error: safeErrorMessage(err) });
+            }
           }
         }
-      }
-      const result = buildLiveVitalsSnapshot(ctx, tzOffset, opts.autoSyncSeconds ?? 0, profile);
-      res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(result));
-      return;
-    }
-
-    if (url.pathname === "/api/overview") {
-      if (req.method !== "GET") {
-        res.writeHead(405, { Allow: "GET", "Content-Type": "application/json" }).end(JSON.stringify({ error: "Method not allowed" }));
-        return;
-      }
-      try {
-        const profile = parseQueryProfile();
-        const rawDays = Number(url.searchParams.get("days") ?? "30");
-        const days = Number.isInteger(rawDays) && rawDays >= 1 && rawDays <= 3650 ? rawDays : 30;
-        const result = runTool("get_google_health_overview", ctx, { profile, days });
+        const result = buildLiveVitalsSnapshot(activeCtx, tzOffset, isDemoApi ? 0 : (opts.autoSyncSeconds ?? 0), profile);
         res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(result));
-      } catch (err) {
-        res.writeHead(400, { "Content-Type": "application/json" }).end(JSON.stringify({ error: safeErrorMessage(err) }));
+        return;
       }
-      return;
-    }
 
-    if (url.pathname === "/api/records") {
-      if (req.method !== "GET") {
-        res.writeHead(405, { Allow: "GET", "Content-Type": "application/json" }).end(JSON.stringify({ error: "Method not allowed" }));
+      if (apiPath === "/api/overview") {
+        if (req.method !== "GET") {
+          res.writeHead(405, { Allow: "GET", "Content-Type": "application/json" }).end(JSON.stringify({ error: "Method not allowed" }));
+          return;
+        }
+        try {
+          const profile = parseQueryProfile();
+          const rawDays = Number(url.searchParams.get("days") ?? "30");
+          const days = Number.isInteger(rawDays) && rawDays >= 1 && rawDays <= 3650 ? rawDays : 30;
+          const result = runTool("get_google_health_overview", activeCtx, { profile, days });
+          res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(result));
+        } catch (err) {
+          res.writeHead(400, { "Content-Type": "application/json" }).end(JSON.stringify({ error: safeErrorMessage(err) }));
+        }
         return;
       }
-      try {
-        const profile = parseQueryProfile();
-        const payload = {
-          generatedAt: (ctx.now?.() ?? new Date()).toISOString(),
-          profile: normalizeProfileId(profile),
-          records: ctx.reader.getAll(profile),
-          syncStates: ctx.reader.syncStates(profile),
-        };
-        res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(payload));
-      } catch (err) {
-        res.writeHead(400, { "Content-Type": "application/json" }).end(JSON.stringify({ error: safeErrorMessage(err) }));
-      }
-      return;
-    }
 
-    if (url.pathname === "/api/search") {
-      if (req.method !== "GET") {
-        res.writeHead(405, { Allow: "GET", "Content-Type": "application/json" }).end(JSON.stringify({ error: "Method not allowed" }));
+      if (apiPath === "/api/records") {
+        if (req.method !== "GET") {
+          res.writeHead(405, { Allow: "GET", "Content-Type": "application/json" }).end(JSON.stringify({ error: "Method not allowed" }));
+          return;
+        }
+        try {
+          const profile = parseQueryProfile();
+          const payload = {
+            generatedAt: (activeCtx.now?.() ?? new Date()).toISOString(),
+            profile: normalizeProfileId(profile),
+            records: activeCtx.reader.getAll(profile),
+            syncStates: activeCtx.reader.syncStates(profile),
+          };
+          res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(payload));
+        } catch (err) {
+          res.writeHead(400, { "Content-Type": "application/json" }).end(JSON.stringify({ error: safeErrorMessage(err) }));
+        }
         return;
       }
-      const q = (url.searchParams.get("q") ?? "").trim();
-      if (q.length < 2) {
-        res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ count: 0, items: [] }));
-        return;
-      }
-      try {
-        const profile = parseQueryProfile();
-        const result = runTool("search_health_records", ctx, { profile, query: q.slice(0, 200), limit: 30 });
-        res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(result));
-      } catch (err) {
-        res.writeHead(400, { "Content-Type": "application/json" }).end(JSON.stringify({ error: safeErrorMessage(err) }));
-      }
-      return;
-    }
 
-    if (url.pathname === "/api/sync") {
-      if (req.method !== "POST") {
-        res.writeHead(405, { Allow: "POST", "Content-Type": "application/json" }).end(JSON.stringify({ error: "Method not allowed" }));
+      if (apiPath === "/api/search") {
+        if (req.method !== "GET") {
+          res.writeHead(405, { Allow: "GET", "Content-Type": "application/json" }).end(JSON.stringify({ error: "Method not allowed" }));
+          return;
+        }
+        const q = (url.searchParams.get("q") ?? "").trim();
+        if (q.length < 2) {
+          res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ count: 0, items: [] }));
+          return;
+        }
+        try {
+          const profile = parseQueryProfile();
+          const result = runTool("search_health_records", activeCtx, { profile, query: q.slice(0, 200), limit: 30 });
+          res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(result));
+        } catch (err) {
+          res.writeHead(400, { "Content-Type": "application/json" }).end(JSON.stringify({ error: safeErrorMessage(err) }));
+        }
         return;
       }
-      let profile: string | undefined;
-      try {
-        profile = parseQueryProfile();
-      } catch (err) {
-        res.writeHead(400, { "Content-Type": "application/json" }).end(JSON.stringify({ error: safeErrorMessage(err) }));
+
+      if (apiPath === "/api/sync") {
+        if (req.method !== "POST") {
+          res.writeHead(405, { Allow: "POST", "Content-Type": "application/json" }).end(JSON.stringify({ error: "Method not allowed" }));
+          return;
+        }
+        if (isDemoApi) {
+          res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ summaries: [], mode: "demo", profile: "all" }));
+          return;
+        }
+        let profile: string | undefined;
+        try {
+          profile = parseQueryProfile();
+        } catch (err) {
+          res.writeHead(400, { "Content-Type": "application/json" }).end(JSON.stringify({ error: safeErrorMessage(err) }));
+          return;
+        }
+        const liveMode = url.searchParams.get("mode") === "live";
+        const runner = liveMode && opts.onLiveSync ? opts.onLiveSync : opts.onSync;
+        if (!runner) {
+          res.writeHead(501, { "Content-Type": "application/json" }).end(JSON.stringify({ error: "Sync is not wired in this mode" }));
+          return;
+        }
+        try {
+          const summaries = await runner(profile);
+          res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ summaries, mode: liveMode ? "live" : "full", profile: profile ?? "all" }));
+        } catch (err) {
+          log.warn("dashboard sync failed", { profile, error: safeErrorMessage(err) });
+          res.writeHead(500, { "Content-Type": "application/json" }).end(JSON.stringify({ error: "Sync failed" }));
+        }
         return;
       }
-      const liveMode = url.searchParams.get("mode") === "live";
-      const runner = liveMode && opts.onLiveSync ? opts.onLiveSync : opts.onSync;
-      if (!runner) {
-        res.writeHead(501, { "Content-Type": "application/json" }).end(JSON.stringify({ error: "Sync is not wired in this mode" }));
-        return;
-      }
-      try {
-        const summaries = await runner(profile);
-        res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ summaries, mode: liveMode ? "live" : "full", profile: profile ?? "all" }));
-      } catch (err) {
-        log.warn("dashboard sync failed", { profile, error: safeErrorMessage(err) });
-        res.writeHead(500, { "Content-Type": "application/json" }).end(JSON.stringify({ error: "Sync failed" }));
-      }
-      return;
     }
 
     // MCP Streamable HTTP: supports `/mcp` (with Bearer header) and `/mcp/<token>` capability URL.
@@ -766,6 +848,10 @@ export async function startHttp(ctx: ToolContext, log: Logger, opts: HttpOptions
         );
       }
     }
+  });
+
+  httpServer.on("close", () => {
+    demoEnv?.close();
   });
 
   await new Promise<void>((resolve, reject) => {

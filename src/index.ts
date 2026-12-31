@@ -176,7 +176,7 @@ async function main(argv: string[]): Promise<void> {
         });
         if (summaries.length === 0) {
           const hint = requestedProfile && requestedProfile !== DEFAULT_PROFILE_ID ? ` --profile ${requestedProfile}` : "";
-          say(`No connected sources. Run \`chartbridge-mcp auth google${hint}\` or \`auth epic\` first.`);
+          say(`No connected sources. Run \`chartbridge-mcp auth google${hint}\` or \`auth epic${hint}\` first.`);
         }
         for (const s of summaries) {
           const label = s.profile === DEFAULT_PROFILE_ID ? s.source : `${s.source} [${s.profile}]`;
@@ -356,6 +356,7 @@ async function main(argv: string[]): Promise<void> {
             syncAll(await buildAdapters(config, store, undefined, profile), cache, log, {
               retainGoogleHistory: config.retainHistory,
             }),
+          assistant: config.assistant,
         });
         const displayBase = config.publicHost ? `https://${config.publicHost}` : `http://${values.host}:${port}`;
         say(`\nLocal Health Dashboard: ${displayBase}/`);
