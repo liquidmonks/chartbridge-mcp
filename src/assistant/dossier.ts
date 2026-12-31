@@ -175,7 +175,9 @@ function circularClockTime(minutesList: readonly number[]): string | null {
 
 export function listAllProfiles(ctx: ToolContext): ProfileDefinition[] {
   const discovered = ctx.reader.listProfiles?.() ?? [];
-  const base = mergeProfiles(ctx.profiles ?? [], discovered);
+  const allowedSet = ctx.allowedProfiles ? new Set(ctx.allowedProfiles) : undefined;
+  const merged = mergeProfiles(ctx.profiles ?? [], discovered);
+  const base = allowedSet ? merged.filter((p) => allowedSet.has(p.id)) : merged;
   return base.map((p) => {
     if (p.isDefault && (p.label === "Primary" || p.label === "default")) {
       const patientName = ctx.reader.getAll(p.id).patient?.name;
@@ -194,17 +196,21 @@ export function resolveAllowedProfile(ctx: ToolContext, raw?: string | null): Pr
     return profiles[0] ?? { id: DEFAULT_PROFILE_ID, label: "Primary", isDefault: true };
   }
   const needle = raw.trim().toLowerCase();
-  const byLabel = profiles.find((p) => p.label.toLowerCase() === needle);
+  const byLabel = profiles.find((p) => {
+    const lbl = p.label.toLowerCase();
+    const stripped = lbl.replace(/\s*\([^)]*\)\s*/g, "").trim();
+    return lbl === needle || stripped === needle;
+  });
   if (byLabel) return byLabel;
-  if (needle === "joe" || needle === "primary" || needle === "me" || needle === "my") {
-    const def = profiles.find((p) => p.isDefault);
+  if (needle === "primary" || needle === "me" || needle === "my") {
+    const def = profiles.find((p) => p.isDefault) ?? profiles[0];
     if (def) return def;
   }
   const norm = normalizeProfileId(needle);
   const byId = profiles.find((p) => p.id === norm);
   if (!byId) {
     const valid = profiles.map((p) => `${p.label} (${p.id})`).join(", ");
-    throw new Error(`Unknown profile "${raw}". Available profiles: ${valid}`);
+    throw new Error(`Profile "${raw}" is not available to this account. Permitted profiles: ${valid}`);
   }
   return byId;
 }

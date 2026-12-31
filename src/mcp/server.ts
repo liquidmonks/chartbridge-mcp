@@ -1,13 +1,26 @@
 /**
  * MCP server wiring (official @modelcontextprotocol/sdk) for stdio and loopback HTTP.
  */
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { createServer as createHttpServer, type IncomingMessage, type Server as HttpServer } from "node:http";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { z } from "zod";
+import {
+  AccessControlManager,
+  LoginRateLimiter,
+  ProfileAccessDeniedError,
+  canAccessProfile,
+  createAccountSessionCookieValue,
+  createScopedToolContext,
+  defaultProfileForPrincipal,
+  resolveAuthorizedProfile,
+  verifyAccountSessionCookieToken,
+  type AuthPrincipal,
+  type ProfileScope,
+} from "../auth/access-control.js";
 import type { FetchLike } from "../auth/oauth.js";
 import { createSyntheticDemoContext } from "../assistant/demo.js";
 import { getAssistantContextSummary, runMarlowChat } from "../assistant/marlow.js";
@@ -225,6 +238,8 @@ export interface HttpOptions {
   authToken?: string;
   /** Optional Google Sign-In (OIDC + PKCE + email allowlist) for the web dashboard. */
   webGoogleAuth?: WebGoogleAuthConfig;
+  /** Optional role-based & profile-scoped access control manager (Google emails + username/password accounts). */
+  accessControl?: AccessControlManager;
   /** Optional custom fetch implementation for Google Sign-In token exchange (tests). */
   webAuthFetch?: FetchLike;
   /** Optional public HTTPS base URL displayed in the dashboard when reverse-proxied. */
@@ -243,6 +258,31 @@ export interface HttpOptions {
   /** Optional custom fetch implementation for Marlow LLM calls (tests). */
   assistantFetch?: FetchLike;
 }
+
+const AdminScopeField = z.union([z.literal("*"), z.array(z.string().min(1).max(32)).min(1).max(32)]);
+const AdminAccessMutationSchema = z.discriminatedUnion("action", [
+  z.object({
+    action: z.literal("upsert_email"),
+    email: z.string().min(3).max(254),
+    allowedProfiles: AdminScopeField,
+    label: z.string().max(64).optional(),
+  }),
+  z.object({
+    action: z.literal("delete_email"),
+    email: z.string().min(3).max(254),
+  }),
+  z.object({
+    action: z.literal("upsert_account"),
+    username: z.string().min(2).max(64),
+    password: z.string().max(256).optional(),
+    allowedProfiles: AdminScopeField,
+    label: z.string().max(64).optional(),
+  }),
+  z.object({
+    action: z.literal("delete_account"),
+    username: z.string().min(2).max(64),
+  }),
+]);
 
 function safeEqual(a: string, b: string): boolean {
   const ab = Buffer.from(a, "utf8");
@@ -266,30 +306,56 @@ function parseCookies(header: string | undefined): Record<string, string> {
   return out;
 }
 
-function isAuthorizedRequest(
+function authenticateRequest(
   req: IncomingMessage,
   authToken: string | undefined,
   webGoogleAuth: WebGoogleAuthConfig | undefined,
+  accessControl: AccessControlManager,
+  signingSecret: string,
   pathToken?: string,
-): boolean {
-  if (!authToken && !webGoogleAuth) return true;
+): AuthPrincipal | undefined {
+  const authEnabled = Boolean(authToken || webGoogleAuth || accessControl.hasAnyConfiguredAuth());
+  if (!authEnabled) {
+    return { subject: "local", role: "master", allowedProfiles: "*", method: "token" };
+  }
   if (authToken) {
-    if (pathToken && safeEqual(pathToken, authToken)) return true;
+    if (pathToken && safeEqual(pathToken, authToken)) {
+      return { subject: "master-token", role: "master", allowedProfiles: "*", method: "token" };
+    }
     const auth = req.headers.authorization;
     if (typeof auth === "string" && auth.startsWith("Bearer ")) {
-      if (safeEqual(auth.slice(7).trim(), authToken)) return true;
+      if (safeEqual(auth.slice(7).trim(), authToken)) {
+        return { subject: "master-token", role: "master", allowedProfiles: "*", method: "token" };
+      }
     }
   }
   const cookies = parseCookies(req.headers.cookie);
   const sess = cookies.cb_session;
   if (sess) {
-    if (authToken && safeEqual(sess, sessionCookieValue(authToken))) return true;
-    if (webGoogleAuth) {
-      const signingSecret = authToken ?? webGoogleAuth.clientSecret;
-      if (verifyEmailSessionCookieValue(signingSecret, sess, webGoogleAuth.allowedEmails)) return true;
+    if (authToken && safeEqual(sess, sessionCookieValue(authToken))) {
+      return { subject: "master-token", role: "master", allowedProfiles: "*", method: "token" };
+    }
+    const allowedEmails = accessControl.listAllowedGoogleEmails();
+    if (allowedEmails.length > 0) {
+      const emailPayload = verifyEmailSessionCookieValue(signingSecret, sess, allowedEmails);
+      if (emailPayload) {
+        return accessControl.getPrincipalForGoogleEmail(emailPayload.email);
+      }
+    }
+    const accPayload = verifyAccountSessionCookieToken(signingSecret, sess);
+    if (accPayload) {
+      return accessControl.getPrincipalForAccountSession(accPayload.username, accPayload.ver);
     }
   }
-  return false;
+  return undefined;
+}
+
+function clientIpKey(req: IncomingMessage): string {
+  const xff = req.headers["x-forwarded-for"];
+  if (typeof xff === "string" && xff.trim()) {
+    return xff.split(",")[0]!.trim().slice(0, 64);
+  }
+  return (req.socket.remoteAddress ?? "unknown").slice(0, 64);
 }
 
 async function readJsonBody(req: IncomingMessage, limit: number): Promise<unknown> {
@@ -327,6 +393,18 @@ export async function startHttp(ctx: ToolContext, log: Logger, opts: HttpOptions
   const maxBody = opts.maxBodyBytes ?? 1_000_000;
   const authToken = opts.authToken;
   const appIcon = loadAppIcon();
+  const ephemeralSecret = randomBytes(32).toString("hex");
+  const accessControl =
+    opts.accessControl ??
+    new AccessControlManager({
+      envEmailRules: new Map(
+        (opts.webGoogleAuth?.allowedEmails ?? []).map((email) => [
+          email.trim().toLowerCase(),
+          { role: "master" as const, allowedProfiles: "*" as ProfileScope },
+        ]),
+      ),
+    });
+  const loginRateLimiter = new LoginRateLimiter();
   const assistantCfg: AssistantConfig = opts.assistant ?? {
     geminiApiKey: undefined,
     openaiApiKey: undefined,
@@ -337,6 +415,22 @@ export async function startHttp(ctx: ToolContext, log: Logger, opts: HttpOptions
   const getDemoCtx = (): ToolContext => {
     if (!demoEnv) demoEnv = createSyntheticDemoContext(ctx.now);
     return demoEnv.ctx;
+  };
+
+  const listAllServerProfiles = async (): Promise<ProfileStatus[]> => {
+    if (opts.getProfiles) return opts.getProfiles();
+    return mergeProfiles(ctx.profiles ?? [], ctx.reader.listProfiles?.() ?? []).map((p) => {
+      const states = ctx.reader.syncStates(p.id);
+      const googleSync = states.find((s) => s.source === "google-health");
+      const epicSync = states.find((s) => s.source === "epic-fhir");
+      return {
+        id: p.id,
+        label: p.label,
+        isDefault: p.isDefault,
+        connected: { googleHealth: Boolean(googleSync), epic: Boolean(epicSync) },
+        lastSyncAt: googleSync?.lastSyncAt ?? epicSync?.lastSyncAt ?? null,
+      };
+    });
   };
 
   const httpServer = createHttpServer(async (req, res) => {
@@ -396,12 +490,13 @@ export async function startHttp(ctx: ToolContext, log: Logger, opts: HttpOptions
     }
 
     const webGoogleAuth = opts.webGoogleAuth;
-    const authEnabled = Boolean(authToken || webGoogleAuth);
+    const signingSecret = authToken ?? webGoogleAuth?.clientSecret ?? ephemeralSecret;
+    const authEnabled = Boolean(authToken || webGoogleAuth || accessControl.hasAnyConfiguredAuth());
     const isHttps = req.headers["x-forwarded-proto"] === "https" || Boolean(opts.publicBaseUrl?.startsWith("https://"));
     const webCallbackUri =
       webGoogleAuth?.redirectUri ?? `${opts.publicBaseUrl ?? `http://${opts.host}:${port}`}/auth/google/callback`;
 
-    // Google Sign-In for the web dashboard (OIDC Authorization Code + PKCE + email allowlist).
+    // Google Sign-In for the web dashboard (OIDC Authorization Code + PKCE + Master/Scoped email policy).
     if (url.pathname === "/auth/google") {
       if (req.method !== "GET") {
         res.writeHead(405, { Allow: "GET", "Content-Type": "application/json" }).end(JSON.stringify({ error: "Method not allowed" }));
@@ -413,7 +508,6 @@ export async function startHttp(ctx: ToolContext, log: Logger, opts: HttpOptions
           .end(renderAuthErrorHtml("Google Sign-In is not configured on this instance."));
         return;
       }
-      const signingSecret = authToken ?? webGoogleAuth.clientSecret;
       const { authorizeUrl, txCookieHeader } = beginWebGoogleSignIn(webGoogleAuth, webCallbackUri, signingSecret, isHttps);
       res.writeHead(302, { Location: authorizeUrl, "Set-Cookie": txCookieHeader }).end();
       return;
@@ -430,10 +524,13 @@ export async function startHttp(ctx: ToolContext, log: Logger, opts: HttpOptions
           .end(renderAuthErrorHtml("Google Sign-In is not configured on this instance."));
         return;
       }
-      const signingSecret = authToken ?? webGoogleAuth.clientSecret;
       const cookies = parseCookies(req.headers.cookie);
+      const effectiveCfg: WebGoogleAuthConfig = {
+        ...webGoogleAuth,
+        allowedEmails: accessControl.listAllowedGoogleEmails(),
+      };
       const outcome = await completeWebGoogleSignIn({
-        cfg: webGoogleAuth,
+        cfg: effectiveCfg,
         redirectUri: webCallbackUri,
         signingSecret,
         txCookieValue: cookies[OAUTH_TX_COOKIE],
@@ -464,13 +561,20 @@ export async function startHttp(ctx: ToolContext, log: Logger, opts: HttpOptions
       return;
     }
 
-    // Session login / logout endpoints when CHARTBRIDGE_HTTP_AUTH_TOKEN or webGoogleAuth is configured.
+    // Session login / logout endpoints (supports Master/Individual username+password AND Master access token).
     if (url.pathname === "/api/login") {
       if (req.method !== "POST") {
         res.writeHead(405, { Allow: "POST", "Content-Type": "application/json" }).end(JSON.stringify({ error: "Method not allowed" }));
         return;
       }
-      if (!authToken) {
+      const ipKey = clientIpKey(req);
+      if (loginRateLimiter.isRateLimited(ipKey)) {
+        res
+          .writeHead(429, { "Content-Type": "application/json", "Retry-After": "900" })
+          .end(JSON.stringify({ error: "Too many failed sign-in attempts. Please wait a few minutes and try again." }));
+        return;
+      }
+      if (!authToken && !accessControl.hasPasswordAccounts()) {
         res.writeHead(webGoogleAuth ? 403 : 200, { "Content-Type": "application/json" }).end(
           JSON.stringify(webGoogleAuth ? { error: "Use Sign in with Google" } : { ok: true }),
         );
@@ -483,13 +587,50 @@ export async function startHttp(ctx: ToolContext, log: Logger, opts: HttpOptions
         res.writeHead(400, { "Content-Type": "application/json" }).end(JSON.stringify({ error: "Invalid JSON" }));
         return;
       }
-      const candidate = typeof (body as { token?: unknown } | undefined)?.token === "string"
-        ? (body as { token: string }).token
-        : "";
+      const rawObj = (typeof body === "object" && body !== null ? body : {}) as {
+        username?: unknown;
+        password?: unknown;
+        token?: unknown;
+      };
+
+      if (typeof rawObj.username === "string" && rawObj.username.trim() !== "") {
+        const pwd = typeof rawObj.password === "string" ? rawObj.password : "";
+        const authRes = accessControl.authenticateAccount(rawObj.username, pwd);
+        if (!authRes) {
+          loginRateLimiter.recordFailure(ipKey);
+          res.writeHead(401, { "Content-Type": "application/json" }).end(JSON.stringify({ error: "Invalid username or password." }));
+          return;
+        }
+        loginRateLimiter.clear(ipKey);
+        const cookieVal = createAccountSessionCookieValue(signingSecret, authRes.principal.subject, authRes.sessionVersion);
+        res
+          .writeHead(200, { "Content-Type": "application/json", "Set-Cookie": buildSessionCookieHeader(cookieVal, isHttps) })
+          .end(
+            JSON.stringify({
+              ok: true,
+              viewer: {
+                subject: authRes.principal.subject,
+                role: authRes.principal.role,
+                allowedProfiles: authRes.principal.allowedProfiles,
+                defaultProfile: defaultProfileForPrincipal(authRes.principal),
+              },
+            }),
+          );
+        return;
+      }
+
+      if (!authToken) {
+        loginRateLimiter.recordFailure(ipKey);
+        res.writeHead(401, { "Content-Type": "application/json" }).end(JSON.stringify({ error: "Invalid credentials." }));
+        return;
+      }
+      const candidate = typeof rawObj.token === "string" ? rawObj.token : "";
       if (!safeEqual(candidate, authToken)) {
+        loginRateLimiter.recordFailure(ipKey);
         res.writeHead(401, { "Content-Type": "application/json" }).end(JSON.stringify({ error: "Unauthorized" }));
         return;
       }
+      loginRateLimiter.clear(ipKey);
       const cookie = buildSessionCookieHeader(sessionCookieValue(authToken), isHttps);
       res.writeHead(200, { "Content-Type": "application/json", "Set-Cookie": cookie }).end(JSON.stringify({ ok: true }));
       return;
@@ -509,16 +650,101 @@ export async function startHttp(ctx: ToolContext, log: Logger, opts: HttpOptions
       return;
     }
 
+    // Master-only Accounts & Access administration API (never available to profile-limited accounts or /demo).
+    if (url.pathname === "/api/admin/access") {
+      const principal = authenticateRequest(req, authToken, webGoogleAuth, accessControl, signingSecret);
+      if (!principal) {
+        res.writeHead(401, { "Content-Type": "application/json" }).end(JSON.stringify({ error: "Unauthorized" }));
+        return;
+      }
+      if (principal.role !== "master") {
+        res.writeHead(403, { "Content-Type": "application/json" }).end(
+          JSON.stringify({ error: "Forbidden: only Master accounts can manage logins and profile access." }),
+        );
+        return;
+      }
+      if (req.method === "GET") {
+        const allProfs = await listAllServerProfiles();
+        res.writeHead(200, { "Content-Type": "application/json" }).end(
+          JSON.stringify({
+            googleSignInConfigured: Boolean(webGoogleAuth),
+            emailRules: accessControl.getEffectiveEmailRules(),
+            accounts: accessControl.listPublicAccounts(),
+            profiles: allProfs.map((p) => ({ id: p.id, label: p.label })),
+          }),
+        );
+        return;
+      }
+      if (req.method === "POST") {
+        let body: unknown;
+        try {
+          body = await readJsonBody(req, 32_768);
+        } catch {
+          res.writeHead(400, { "Content-Type": "application/json" }).end(JSON.stringify({ error: "Invalid JSON" }));
+          return;
+        }
+        const parsed = AdminAccessMutationSchema.safeParse(body);
+        if (!parsed.success) {
+          res.writeHead(400, { "Content-Type": "application/json" }).end(
+            JSON.stringify({ error: parsed.error.issues.map((i) => i.message).join("; ") }),
+          );
+          return;
+        }
+        try {
+          const cmd = parsed.data;
+          if (cmd.action === "upsert_email") {
+            accessControl.upsertGoogleEmailRule({
+              email: cmd.email,
+              allowedProfiles: cmd.allowedProfiles,
+              label: cmd.label,
+            });
+          } else if (cmd.action === "delete_email") {
+            accessControl.deleteGoogleEmailRule(cmd.email);
+          } else if (cmd.action === "upsert_account") {
+            accessControl.upsertPasswordAccount({
+              username: cmd.username,
+              password: cmd.password,
+              allowedProfiles: cmd.allowedProfiles,
+              label: cmd.label,
+            });
+          } else if (cmd.action === "delete_account") {
+            accessControl.deletePasswordAccount(cmd.username, principal.method === "account" ? principal.subject : undefined);
+          }
+          res.writeHead(200, { "Content-Type": "application/json" }).end(
+            JSON.stringify({
+              ok: true,
+              emailRules: accessControl.getEffectiveEmailRules(),
+              accounts: accessControl.listPublicAccounts(),
+            }),
+          );
+        } catch (err) {
+          res.writeHead(400, { "Content-Type": "application/json" }).end(
+            JSON.stringify({ error: err instanceof Error ? err.message : "Failed to update access rule" }),
+          );
+        }
+        return;
+      }
+      res.writeHead(405, { Allow: "GET, POST", "Content-Type": "application/json" }).end(JSON.stringify({ error: "Method not allowed" }));
+      return;
+    }
+
     // Web browser dashboard (shows sign-in gate when auth is enabled and request is unauthenticated).
     if (url.pathname === "/" || url.pathname === "/index.html") {
       if (req.method !== "GET") {
         res.writeHead(405, { Allow: "GET", "Content-Type": "application/json" }).end(JSON.stringify({ error: "Method not allowed" }));
         return;
       }
-      if (!isAuthorizedRequest(req, authToken, webGoogleAuth)) {
+      const principal = authenticateRequest(req, authToken, webGoogleAuth, accessControl, signingSecret);
+      if (!principal) {
         res
           .writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": DASHBOARD_CSP })
-          .end(renderLoginHtml({ googleSignInEnabled: Boolean(webGoogleAuth), tokenLoginEnabled: Boolean(authToken) }));
+          .end(
+            renderLoginHtml({
+              googleSignInEnabled: Boolean(webGoogleAuth),
+              tokenLoginEnabled: Boolean(authToken),
+              accountLoginEnabled: accessControl.hasPasswordAccounts(),
+            }),
+          );
         return;
       }
       const mcpUrl = `${opts.publicBaseUrl ?? `http://${opts.host}:${port}`}/mcp`;
@@ -543,16 +769,29 @@ export async function startHttp(ctx: ToolContext, log: Logger, opts: HttpOptions
       apiPath === "/api/assistant/chat";
 
     if (isDashboardApi) {
-      if (!isDemoApi && !isAuthorizedRequest(req, authToken, webGoogleAuth)) {
+      const demoPrincipal: AuthPrincipal = { subject: "demo", role: "master", allowedProfiles: "*", method: "token" };
+      const principal = isDemoApi
+        ? demoPrincipal
+        : authenticateRequest(req, authToken, webGoogleAuth, accessControl, signingSecret);
+      if (!principal) {
         res.writeHead(401, { "Content-Type": "application/json" }).end(JSON.stringify({ error: "Unauthorized" }));
         return;
       }
-      const activeCtx = isDemoApi ? getDemoCtx() : ctx;
+      const activeCtx = isDemoApi ? getDemoCtx() : createScopedToolContext(ctx, principal);
 
-      const parseQueryProfile = (): string | undefined => {
+      const parseAuthorizedQueryProfile = (): string | undefined => {
         const raw = url.searchParams.get("profile");
-        if (raw === null || raw === "") return undefined;
-        return normalizeProfileId(raw);
+        const parsed = raw === null || raw === "" ? undefined : normalizeProfileId(raw);
+        return isDemoApi ? parsed : resolveAuthorizedProfile(parsed, principal);
+      };
+
+      const writeApiError = (err: unknown, fallback?: string) => {
+        if (err instanceof ProfileAccessDeniedError) {
+          res.writeHead(403, { "Content-Type": "application/json" }).end(JSON.stringify({ error: err.message }));
+          return;
+        }
+        const msg = fallback ?? (err instanceof Error ? safeErrorMessage(err) : "Bad request");
+        res.writeHead(400, { "Content-Type": "application/json" }).end(JSON.stringify({ error: msg }));
       };
 
       if (apiPath === "/api/profiles") {
@@ -560,22 +799,39 @@ export async function startHttp(ctx: ToolContext, log: Logger, opts: HttpOptions
           res.writeHead(405, { Allow: "GET", "Content-Type": "application/json" }).end(JSON.stringify({ error: "Method not allowed" }));
           return;
         }
-        const profiles: ProfileStatus[] =
-          !isDemoApi && opts.getProfiles
-            ? await opts.getProfiles()
-            : mergeProfiles(activeCtx.profiles ?? [], activeCtx.reader.listProfiles?.() ?? []).map((p) => {
-                const states = activeCtx.reader.syncStates(p.id);
-                const googleSync = states.find((s) => s.source === "google-health");
-                const epicSync = states.find((s) => s.source === "epic-fhir");
-                return {
-                  id: p.id,
-                  label: p.label,
-                  isDefault: p.isDefault,
-                  connected: { googleHealth: Boolean(googleSync), epic: Boolean(epicSync) },
-                  lastSyncAt: googleSync?.lastSyncAt ?? epicSync?.lastSyncAt ?? null,
-                };
-              });
-        res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ profiles }));
+        const rawProfiles: ProfileStatus[] = isDemoApi
+          ? mergeProfiles(activeCtx.profiles ?? [], activeCtx.reader.listProfiles?.() ?? []).map((p) => {
+              const states = activeCtx.reader.syncStates(p.id);
+              const googleSync = states.find((s) => s.source === "google-health");
+              const epicSync = states.find((s) => s.source === "epic-fhir");
+              return {
+                id: p.id,
+                label: p.label,
+                isDefault: p.isDefault,
+                connected: { googleHealth: Boolean(googleSync), epic: Boolean(epicSync) },
+                lastSyncAt: googleSync?.lastSyncAt ?? epicSync?.lastSyncAt ?? null,
+              };
+            })
+          : await listAllServerProfiles();
+
+        const defaultProf = defaultProfileForPrincipal(principal);
+        const profiles = rawProfiles
+          .filter((p) => canAccessProfile(principal, p.id))
+          .map((p) => ({ ...p, isDefault: p.id === defaultProf }));
+
+        res.writeHead(200, { "Content-Type": "application/json" }).end(
+          JSON.stringify({
+            profiles,
+            viewer: {
+              subject: principal.subject,
+              label: principal.label,
+              role: principal.role,
+              allowedProfiles: principal.allowedProfiles,
+              defaultProfile: defaultProf,
+              method: principal.method,
+            },
+          }),
+        );
         return;
       }
 
@@ -585,11 +841,15 @@ export async function startHttp(ctx: ToolContext, log: Logger, opts: HttpOptions
           return;
         }
         try {
-          const profile = parseQueryProfile();
+          const profile = parseAuthorizedQueryProfile();
           const summary = getAssistantContextSummary(activeCtx, assistantCfg, profile, isDemoApi);
           res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(summary));
         } catch (err) {
-          res.writeHead(400, { "Content-Type": "application/json" }).end(JSON.stringify({ error: err instanceof Error ? err.message : safeErrorMessage(err) }));
+          if (err instanceof ProfileAccessDeniedError) {
+            res.writeHead(403, { "Content-Type": "application/json" }).end(JSON.stringify({ error: err.message }));
+          } else {
+            res.writeHead(400, { "Content-Type": "application/json" }).end(JSON.stringify({ error: err instanceof Error ? err.message : safeErrorMessage(err) }));
+          }
         }
         return;
       }
@@ -607,14 +867,23 @@ export async function startHttp(ctx: ToolContext, log: Logger, opts: HttpOptions
           return;
         }
         try {
-          const reply = await runMarlowChat(activeCtx, assistantCfg, body, {
+          const bodyObj = (typeof body === "object" && body !== null ? { ...(body as Record<string, unknown>) } : {}) as Record<string, unknown>;
+          if (!isDemoApi) {
+            const rawReqProf = typeof bodyObj.profile === "string" && bodyObj.profile.trim() !== "" ? bodyObj.profile : undefined;
+            bodyObj.profile = resolveAuthorizedProfile(rawReqProf, principal) ?? defaultProfileForPrincipal(principal);
+          }
+          const reply = await runMarlowChat(activeCtx, assistantCfg, bodyObj, {
             log,
             fetchImpl: opts.assistantFetch,
             forceLocal: isDemoApi,
           });
           res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(reply));
         } catch (err) {
-          res.writeHead(400, { "Content-Type": "application/json" }).end(JSON.stringify({ error: err instanceof Error ? err.message.slice(0, 240) : "Assistant request failed" }));
+          if (err instanceof ProfileAccessDeniedError) {
+            res.writeHead(403, { "Content-Type": "application/json" }).end(JSON.stringify({ error: err.message }));
+          } else {
+            res.writeHead(400, { "Content-Type": "application/json" }).end(JSON.stringify({ error: err instanceof Error ? err.message.slice(0, 240) : "Assistant request failed" }));
+          }
         }
         return;
       }
@@ -629,7 +898,7 @@ export async function startHttp(ctx: ToolContext, log: Logger, opts: HttpOptions
         const rawBucket = url.searchParams.get("bucketMinutes");
         const bucketMinutes = rawBucket ? Number(rawBucket) : undefined;
         try {
-          const profile = parseQueryProfile();
+          const profile = parseAuthorizedQueryProfile();
           const result = runTool("query_vitals_range", activeCtx, {
             profile,
             type,
@@ -639,7 +908,7 @@ export async function startHttp(ctx: ToolContext, log: Logger, opts: HttpOptions
           });
           res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(result));
         } catch (err) {
-          res.writeHead(400, { "Content-Type": "application/json" }).end(JSON.stringify({ error: safeErrorMessage(err) }));
+          writeApiError(err);
         }
         return;
       }
@@ -651,9 +920,9 @@ export async function startHttp(ctx: ToolContext, log: Logger, opts: HttpOptions
         }
         let profile: string | undefined;
         try {
-          profile = parseQueryProfile();
+          profile = parseAuthorizedQueryProfile();
         } catch (err) {
-          res.writeHead(400, { "Content-Type": "application/json" }).end(JSON.stringify({ error: safeErrorMessage(err) }));
+          writeApiError(err);
           return;
         }
         const rawTz = Number(url.searchParams.get("tzOffsetMinutes") ?? "0");
@@ -682,13 +951,13 @@ export async function startHttp(ctx: ToolContext, log: Logger, opts: HttpOptions
           return;
         }
         try {
-          const profile = parseQueryProfile();
+          const profile = parseAuthorizedQueryProfile();
           const rawDays = Number(url.searchParams.get("days") ?? "30");
           const days = Number.isInteger(rawDays) && rawDays >= 1 && rawDays <= 3650 ? rawDays : 30;
           const result = runTool("get_google_health_overview", activeCtx, { profile, days });
           res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(result));
         } catch (err) {
-          res.writeHead(400, { "Content-Type": "application/json" }).end(JSON.stringify({ error: safeErrorMessage(err) }));
+          writeApiError(err);
         }
         return;
       }
@@ -699,16 +968,17 @@ export async function startHttp(ctx: ToolContext, log: Logger, opts: HttpOptions
           return;
         }
         try {
-          const profile = parseQueryProfile();
+          const profile = parseAuthorizedQueryProfile();
+          const resolvedProf = profile ?? defaultProfileForPrincipal(principal);
           const payload = {
             generatedAt: (activeCtx.now?.() ?? new Date()).toISOString(),
-            profile: normalizeProfileId(profile),
-            records: activeCtx.reader.getAll(profile),
-            syncStates: activeCtx.reader.syncStates(profile),
+            profile: normalizeProfileId(resolvedProf),
+            records: activeCtx.reader.getAll(resolvedProf),
+            syncStates: activeCtx.reader.syncStates(resolvedProf),
           };
           res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(payload));
         } catch (err) {
-          res.writeHead(400, { "Content-Type": "application/json" }).end(JSON.stringify({ error: safeErrorMessage(err) }));
+          writeApiError(err);
         }
         return;
       }
@@ -719,16 +989,22 @@ export async function startHttp(ctx: ToolContext, log: Logger, opts: HttpOptions
           return;
         }
         const q = (url.searchParams.get("q") ?? "").trim();
+        let profile: string | undefined;
+        try {
+          profile = parseAuthorizedQueryProfile();
+        } catch (err) {
+          writeApiError(err);
+          return;
+        }
         if (q.length < 2) {
           res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ count: 0, items: [] }));
           return;
         }
         try {
-          const profile = parseQueryProfile();
           const result = runTool("search_health_records", activeCtx, { profile, query: q.slice(0, 200), limit: 30 });
           res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(result));
         } catch (err) {
-          res.writeHead(400, { "Content-Type": "application/json" }).end(JSON.stringify({ error: safeErrorMessage(err) }));
+          writeApiError(err);
         }
         return;
       }
@@ -742,11 +1018,13 @@ export async function startHttp(ctx: ToolContext, log: Logger, opts: HttpOptions
           res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ summaries: [], mode: "demo", profile: "all" }));
           return;
         }
+        const rawParam = url.searchParams.get("profile");
+        const hasExplicitProfile = rawParam !== null && rawParam !== "";
         let profile: string | undefined;
         try {
-          profile = parseQueryProfile();
+          profile = parseAuthorizedQueryProfile();
         } catch (err) {
-          res.writeHead(400, { "Content-Type": "application/json" }).end(JSON.stringify({ error: safeErrorMessage(err) }));
+          writeApiError(err);
           return;
         }
         const liveMode = url.searchParams.get("mode") === "live";
@@ -756,8 +1034,21 @@ export async function startHttp(ctx: ToolContext, log: Logger, opts: HttpOptions
           return;
         }
         try {
-          const summaries = await runner(profile);
-          res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ summaries, mode: liveMode ? "live" : "full", profile: profile ?? "all" }));
+          let summaries: Awaited<ReturnType<typeof runner>> = [];
+          if (!hasExplicitProfile && principal.allowedProfiles !== "*") {
+            for (const allowedProf of principal.allowedProfiles) {
+              summaries.push(...(await runner(allowedProf)));
+            }
+          } else {
+            summaries = await runner(hasExplicitProfile ? profile : undefined);
+          }
+          res.writeHead(200, { "Content-Type": "application/json" }).end(
+            JSON.stringify({
+              summaries,
+              mode: liveMode ? "live" : "full",
+              profile: hasExplicitProfile ? profile : principal.allowedProfiles === "*" ? "all" : principal.allowedProfiles.join(","),
+            }),
+          );
         } catch (err) {
           log.warn("dashboard sync failed", { profile, error: safeErrorMessage(err) });
           res.writeHead(500, { "Content-Type": "application/json" }).end(JSON.stringify({ error: "Sync failed" }));
@@ -773,7 +1064,8 @@ export async function startHttp(ctx: ToolContext, log: Logger, opts: HttpOptions
       res.writeHead(404, { "Content-Type": "application/json" }).end(JSON.stringify({ error: "Not found" }));
       return;
     }
-    if (!isAuthorizedRequest(req, authToken, webGoogleAuth, pathToken)) {
+    const mcpPrincipal = authenticateRequest(req, authToken, webGoogleAuth, accessControl, signingSecret, pathToken);
+    if (!mcpPrincipal) {
       res.writeHead(401, { "Content-Type": "application/json" }).end(
         JSON.stringify({ jsonrpc: "2.0", error: { code: -32001, message: "Unauthorized" }, id: null }),
       );
@@ -797,6 +1089,8 @@ export async function startHttp(ctx: ToolContext, log: Logger, opts: HttpOptions
       return;
     }
 
+    const mcpCtx = createScopedToolContext(ctx, mcpPrincipal);
+
     // On-demand freshness: when an AI agent calls get_live_vitals and cache is >60s old, refresh once.
     if (
       opts.onLiveSync &&
@@ -813,19 +1107,23 @@ export async function startHttp(ctx: ToolContext, log: Logger, opts: HttpOptions
         } catch {
           reqProfile = undefined;
         }
+      } else {
+        reqProfile = defaultProfileForPrincipal(mcpPrincipal);
       }
-      const googleSync = ctx.reader.syncStates(reqProfile).find((s) => s.source === "google-health");
-      const ageMs = googleSync ? Date.now() - Date.parse(googleSync.lastSyncAt) : Infinity;
-      if (ageMs > 60_000) {
-        try {
-          await opts.onLiveSync(reqProfile);
-        } catch (err) {
-          log.warn("mcp on-demand live sync failed", { profile: reqProfile, error: safeErrorMessage(err) });
+      if (!reqProfile || canAccessProfile(mcpPrincipal, reqProfile)) {
+        const googleSync = mcpCtx.reader.syncStates(reqProfile).find((s) => s.source === "google-health");
+        const ageMs = googleSync ? Date.now() - Date.parse(googleSync.lastSyncAt) : Infinity;
+        if (ageMs > 60_000) {
+          try {
+            await opts.onLiveSync(reqProfile);
+          } catch (err) {
+            log.warn("mcp on-demand live sync failed", { profile: reqProfile, error: safeErrorMessage(err) });
+          }
         }
       }
     }
 
-    const server = createMcpServer(ctx, log);
+    const server = createMcpServer(mcpCtx, log);
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
       enableJsonResponse: true,
