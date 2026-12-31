@@ -583,10 +583,9 @@ export function buildDeterministicMarlowReply(
   const q = message.toLowerCase();
   const allProfiles = listAllProfiles(ctx);
 
-  // Detect if user explicitly named another household profile in their question
-  let targetDossier = activeDossier;
+  // Detect all household profiles explicitly named in the question (supports multi-person comparisons!)
+  const matchedProfiles: ProfileDossier[] = [];
   for (const p of allProfiles) {
-    if (p.id === activeDossier.profileId) continue;
     const lbl = p.label.toLowerCase().trim();
     const baseLbl = lbl.replace(/\s*\([^)]*\)\s*/g, "").trim();
     const pid = p.id.toLowerCase().trim();
@@ -598,150 +597,175 @@ export function buildDeterministicMarlowReply(
       return new RegExp(`\\b${escaped}(?:'s|s')?\\b`, "i").test(q);
     });
     if (matched) {
-      targetDossier = buildProfileDossier(ctx, p.id, { timeZone: assistantCfg.timeZone });
-      break;
-    }
-  }
-
-  const name = targetDossier.displayName;
-  const citations: AssistantCitation[] = [];
-  const usedTools: string[] = ["get_profile_dossier"];
-  const lines: string[] = [];
-
-  const wantSleep = /\b(sleep|slept|bedtime|wake|rem|deep|insomnia|nap|efficiency|night)\b/.test(q);
-  const wantExercise = /\b(exercise|workout|run|walk|step|active|cardio|heart rate|rhr|resting|bpm|fitness)\b/.test(q);
-  const wantMeds = /\b(med|medication|prescription|pill|dose|drug|rx)\b/.test(q);
-  const wantVisits = /\b(visit|doctor|appointment|note|clinician|prep|prepare)\b/.test(q);
-  const wantConditions = /\b(condition|diagnos|allerg|immuniz|vaccine|history|medical|chart|blood pressure)\b/.test(q);
-  const wantAll = !wantSleep && !wantExercise && !wantMeds && !wantVisits && !wantConditions;
-
-  lines.push(`Here is what I see in **${name}'s** synced ChartBridge records:`);
-
-  if (wantSleep || wantAll) {
-    const s = targetDossier.sleep;
-    if (!s.available) {
-      lines.push(`\n**Sleep (${name}):** No Google Health wearable sleep records are synced for ${name}.`);
-    } else {
-      const d7 = s.windows.d7;
-      const d30 = s.windows.d30;
-      citations.push({
-        profileId: targetDossier.profileId,
-        profileLabel: name,
-        source: "Google Health",
-        detail: `Sleep (${d30.nightsCount} nights in 30d)`,
-      });
-      lines.push(
-        `\n**Sleep Patterns (${name}):**\n` +
-          `- **Last 7 days (${d7.nightsCount} nights):** average **${fmtMin(d7.meanMinutes)}** asleep` +
-          (d7.meanEfficiencyPct !== null ? ` · **${d7.meanEfficiencyPct}%** sleep efficiency` : "") +
-          (d7.meanRestorativePct !== null ? ` · **${d7.meanRestorativePct}%** restorative (Deep + REM)` : "") +
-          `.\n` +
-          `- **30-day baseline (${d30.nightsCount} nights):** average **${fmtMin(d30.meanMinutes)}** (median ${fmtMin(d30.medianMinutes)})` +
-          (s.typicalBedtimeLocal && s.typicalWakeLocal ? ` · typical rhythm **${s.typicalBedtimeLocal} → ${s.typicalWakeLocal}**` : "") +
-          (d30.meanLatencyMinutes !== null ? ` · ~${Math.round(d30.meanLatencyMinutes)}m to fall asleep` : "") +
-          `.`,
+      matchedProfiles.push(
+        p.id === activeDossier.profileId
+          ? activeDossier
+          : buildProfileDossier(ctx, p.id, { timeZone: assistantCfg.timeZone }),
       );
     }
   }
 
-  if (wantExercise || wantAll) {
-    const ex = targetDossier.exerciseAndCardio;
-    if (!ex.available) {
-      lines.push(`\n**Exercise & Heart Rate (${name}):** No Google Health wearable activity data is connected for ${name}.`);
-    } else {
-      citations.push({
-        profileId: targetDossier.profileId,
-        profileLabel: name,
-        source: "Google Health",
-        detail: "30-day steps, workouts & resting HR",
-      });
-      const parts: string[] = [];
-      if (ex.steps.avgDaily7d !== null || ex.steps.avgDaily30d !== null) {
-        parts.push(
-          `- **Daily Steps:** **${(ex.steps.avgDaily7d ?? 0).toLocaleString()}/day** (7d, n=${ex.steps.daysRecorded7d}d) vs **${(ex.steps.avgDaily30d ?? 0).toLocaleString()}/day** (30d, n=${ex.steps.daysRecorded30d}d)` +
-            (ex.steps.bestDay30d ? ` · 30d peak **${ex.steps.bestDay30d.steps.toLocaleString()}** on ${ex.steps.bestDay30d.date}` : "") +
-            `.`,
-        );
-      }
-      if (ex.activeMinutes.total7d !== null || ex.workouts.count30d > 0) {
-        parts.push(
-          `- **Workouts & Active Minutes:** **${ex.workouts.count30d} workouts** (${ex.workouts.minutes30d} min) in the last 30 days` +
-            (ex.activeMinutes.total7d !== null ? ` · **${ex.activeMinutes.total7d} active min** over the last 7 days` : "") +
-            `.`,
-        );
-      }
-      if (ex.cardio.restingHr30d !== null || ex.cardio.latestHeartRate) {
-        parts.push(
-          `- **Cardiovascular:**` +
-            (ex.cardio.restingHr7d !== null ? ` 7d resting HR **${ex.cardio.restingHr7d} bpm**` : "") +
-            (ex.cardio.restingHr30d !== null ? ` (30d baseline **${ex.cardio.restingHr30d} bpm**)` : "") +
-            (ex.cardio.latestHeartRate ? ` · latest live HR **${ex.cardio.latestHeartRate.bpm} bpm**` : "") +
-            `.`,
-        );
-      }
-      if (parts.length > 0) {
-        lines.push(`\n**Exercise & Cardio (${name}):**\n${parts.join("\n")}`);
-      }
-    }
+  const isComparisonQuery = /\b(compare|comparing|comparison|vs\.?|versus|both|between|against)\b/.test(q);
+  if (
+    isComparisonQuery &&
+    matchedProfiles.length === 1 &&
+    matchedProfiles[0]!.profileId !== activeDossier.profileId
+  ) {
+    matchedProfiles.unshift(activeDossier);
+  }
+  const targetDossiers = matchedProfiles.length > 0 ? matchedProfiles : [activeDossier];
+
+  const citations: AssistantCitation[] = [];
+  const usedTools: string[] = ["get_profile_dossier"];
+  const lines: string[] = [];
+
+  const wantSleep = /\b(sleep\w*|slept|bedtimes?|wake\w*|rem|deep|insomnia|naps?|efficiency|nights?)\b/.test(q);
+  const wantExercise =
+    /\b(exercises?|workouts?|runs?|running|walks?|walking|steps?|active minutes?|activity|cardio|heart rate|rhr|resting|bpm|fitness)\b/.test(
+      q,
+    );
+  const wantMeds = /\b(meds?|medications?|prescriptions?|pills?|doses?|drugs?|rx)\b/.test(q);
+  const wantVisits = /\b(visits?|doctors?|appointments?|notes?|clinicians?|prep|prepare)\b/.test(q);
+  const wantConditions =
+    /\b(conditions?|diagnos\w*|allerg\w*|immuniz\w*|vaccin\w*|medical history|chart|blood pressure)\b/.test(q);
+  const wantAll = !wantSleep && !wantExercise && !wantMeds && !wantVisits && !wantConditions;
+
+  if (targetDossiers.length > 1) {
+    const joinedNames = targetDossiers.map((d) => `**${d.displayName}**`).join(" and ");
+    lines.push(`Here is a side-by-side comparison of ${joinedNames} from synced ChartBridge records:`);
+  } else {
+    lines.push(`Here is what I see in **${targetDossiers[0]!.displayName}'s** synced ChartBridge records:`);
   }
 
-  if (wantMeds || wantConditions || wantVisits || wantAll) {
-    const c = targetDossier.clinical;
-    if (!targetDossier.sources.hasEpic) {
-      lines.push(`\n**Medical Chart (${name}):** No Epic / LiveWell clinical chart is connected for ${name} yet.`);
-    } else {
-      citations.push({
-        profileId: targetDossier.profileId,
-        profileLabel: name,
-        source: "LiveWell (Epic)",
-        detail: `${c.medicationsCounts.total} meds · ${c.conditionsCounts.total} conditions · ${c.visitsCounts.total} visits`,
-      });
-      if (wantMeds || wantAll) {
-        const medList =
-          c.activeMedications.length > 0
-            ? c.activeMedications
-                .slice(0, 8)
-                .map((m) => `  - **${m.name}**${m.dose ? ` (${m.dose})` : ""}${m.frequency ? ` — ${m.frequency}` : ""}`)
-                .join("\n")
-            : "  - None currently marked active.";
+  for (const targetDossier of targetDossiers) {
+    const name = targetDossier.displayName;
+
+    if (wantSleep || wantAll) {
+      const s = targetDossier.sleep;
+      if (!s.available) {
+        lines.push(`\n**Sleep (${name}):** No Google Health wearable sleep records are synced for ${name}.`);
+      } else {
+        const d7 = s.windows.d7;
+        const d30 = s.windows.d30;
+        citations.push({
+          profileId: targetDossier.profileId,
+          profileLabel: name,
+          source: "Google Health",
+          detail: `Sleep (${d30.nightsCount} nights in 30d)`,
+        });
         lines.push(
-          `\n**Medications (${name} — ${c.medicationsCounts.active} active of ${c.medicationsCounts.total} total):**\n${medList}`,
-        );
-      }
-      if (wantConditions || wantAll) {
-        const allergyText =
-          c.allergies.length > 0 ? c.allergies.map((a) => a.substance).join(", ") : "None recorded";
-        const condPreview =
-          c.activeConditions.length > 0
-            ? c.activeConditions
-                .slice(0, 6)
-                .map((x) => x.display)
-                .join("; ")
-            : "None marked active";
-        lines.push(
-          `\n**Conditions & Allergies (${name}):**\n` +
-            `- **Allergies (${c.allergies.length}):** ${allergyText}\n` +
-            `- **Active Conditions (${c.conditionsCounts.active} of ${c.conditionsCounts.total}):** ${condPreview}`,
-        );
-      }
-      if (wantVisits || wantAll) {
-        const recentV = c.recentVisits
-          .slice(0, 4)
-          .map(
-            (v) =>
-              `  - **${v.date ?? "Undated"} — ${v.title}**${v.authors.length ? ` (${v.authors.join(", ")})` : ""}` +
-              (v.excerpt ? `: "${v.excerpt}"` : ""),
-          )
-          .join("\n");
-        lines.push(
-          `\n**Recent Doctor Visits (${name} — ${c.visitsCounts.total} total):**\n${recentV || "  - No visits cached."}`,
+          `\n**Sleep Patterns (${name}):**\n` +
+            `- **Last 7 days (${d7.nightsCount} nights):** average **${fmtMin(d7.meanMinutes)}** asleep` +
+            (d7.meanEfficiencyPct !== null ? ` · **${d7.meanEfficiencyPct}%** sleep efficiency` : "") +
+            (d7.meanRestorativePct !== null ? ` · **${d7.meanRestorativePct}%** restorative (Deep + REM)` : "") +
+            `.\n` +
+            `- **30-day baseline (${d30.nightsCount} nights):** average **${fmtMin(d30.meanMinutes)}** (median ${fmtMin(d30.medianMinutes)})` +
+            (s.typicalBedtimeLocal && s.typicalWakeLocal ? ` · typical rhythm **${s.typicalBedtimeLocal} → ${s.typicalWakeLocal}**` : "") +
+            (d30.meanLatencyMinutes !== null ? ` · ~${Math.round(d30.meanLatencyMinutes)}m to fall asleep` : "") +
+            `.`,
         );
       }
     }
-  }
 
-  if (targetDossier.crossDomainPatterns.length > 0 && (wantSleep || wantExercise || wantAll)) {
-    lines.push(`\n**Cross-Domain Patterns (${name}):**\n- ${targetDossier.crossDomainPatterns.join("\n- ")}`);
+    if (wantExercise || wantAll) {
+      const ex = targetDossier.exerciseAndCardio;
+      if (!ex.available) {
+        lines.push(`\n**Exercise & Heart Rate (${name}):** No Google Health wearable activity data is connected for ${name}.`);
+      } else {
+        citations.push({
+          profileId: targetDossier.profileId,
+          profileLabel: name,
+          source: "Google Health",
+          detail: "30-day steps, workouts & resting HR",
+        });
+        const parts: string[] = [];
+        if (ex.steps.avgDaily7d !== null || ex.steps.avgDaily30d !== null) {
+          parts.push(
+            `- **Daily Steps:** **${(ex.steps.avgDaily7d ?? 0).toLocaleString()}/day** (7d, n=${ex.steps.daysRecorded7d}d) vs **${(ex.steps.avgDaily30d ?? 0).toLocaleString()}/day** (30d, n=${ex.steps.daysRecorded30d}d)` +
+              (ex.steps.bestDay30d ? ` · 30d peak **${ex.steps.bestDay30d.steps.toLocaleString()}** on ${ex.steps.bestDay30d.date}` : "") +
+              `.`,
+          );
+        }
+        if (ex.activeMinutes.total7d !== null || ex.workouts.count30d > 0) {
+          parts.push(
+            `- **Workouts & Active Minutes:** **${ex.workouts.count30d} workouts** (${ex.workouts.minutes30d} min) in the last 30 days` +
+              (ex.activeMinutes.total7d !== null ? ` · **${ex.activeMinutes.total7d} active min** over the last 7 days` : "") +
+              `.`,
+          );
+        }
+        if (ex.cardio.restingHr30d !== null || ex.cardio.latestHeartRate) {
+          parts.push(
+            `- **Cardiovascular:**` +
+              (ex.cardio.restingHr7d !== null ? ` 7d resting HR **${ex.cardio.restingHr7d} bpm**` : "") +
+              (ex.cardio.restingHr30d !== null ? ` (30d baseline **${ex.cardio.restingHr30d} bpm**)` : "") +
+              (ex.cardio.latestHeartRate ? ` · latest live HR **${ex.cardio.latestHeartRate.bpm} bpm**` : "") +
+              `.`,
+          );
+        }
+        if (parts.length > 0) {
+          lines.push(`\n**Exercise & Cardio (${name}):**\n${parts.join("\n")}`);
+        }
+      }
+    }
+
+    if (wantMeds || wantConditions || wantVisits || wantAll) {
+      const c = targetDossier.clinical;
+      if (!targetDossier.sources.hasEpic) {
+        lines.push(`\n**Medical Chart (${name}):** No Epic / LiveWell clinical chart is connected for ${name} yet.`);
+      } else {
+        citations.push({
+          profileId: targetDossier.profileId,
+          profileLabel: name,
+          source: "LiveWell (Epic)",
+          detail: `${c.medicationsCounts.total} meds · ${c.conditionsCounts.total} conditions · ${c.visitsCounts.total} visits`,
+        });
+        if (wantMeds || wantAll) {
+          const medList =
+            c.activeMedications.length > 0
+              ? c.activeMedications
+                  .slice(0, 8)
+                  .map((m) => `  - **${m.name}**${m.dose ? ` (${m.dose})` : ""}${m.frequency ? ` — ${m.frequency}` : ""}`)
+                  .join("\n")
+              : "  - None currently marked active.";
+          lines.push(
+            `\n**Medications (${name} — ${c.medicationsCounts.active} active of ${c.medicationsCounts.total} total):**\n${medList}`,
+          );
+        }
+        if (wantConditions || wantAll) {
+          const allergyText =
+            c.allergies.length > 0 ? c.allergies.map((a) => a.substance).join(", ") : "None recorded";
+          const condPreview =
+            c.activeConditions.length > 0
+              ? c.activeConditions
+                  .slice(0, 6)
+                  .map((x) => x.display)
+                  .join("; ")
+              : "None marked active";
+          lines.push(
+            `\n**Conditions & Allergies (${name}):**\n` +
+              `- **Allergies (${c.allergies.length}):** ${allergyText}\n` +
+              `- **Active Conditions (${c.conditionsCounts.active} of ${c.conditionsCounts.total}):** ${condPreview}`,
+          );
+        }
+        if (wantVisits || wantAll) {
+          const recentV = c.recentVisits
+            .slice(0, 4)
+            .map(
+              (v) =>
+                `  - **${v.date ?? "Undated"} — ${v.title}**${v.authors.length ? ` (${v.authors.join(", ")})` : ""}` +
+                (v.excerpt ? `: "${v.excerpt}"` : ""),
+            )
+            .join("\n");
+          lines.push(
+            `\n**Recent Doctor Visits (${name} — ${c.visitsCounts.total} total):**\n${recentV || "  - No visits cached."}`,
+          );
+        }
+      }
+    }
+
+    if (targetDossier.crossDomainPatterns.length > 0 && targetDossiers.length === 1 && (wantSleep || wantExercise || wantAll)) {
+      lines.push(`\n**Cross-Domain Patterns (${name}):**\n- ${targetDossier.crossDomainPatterns.join("\n- ")}`);
+    }
   }
 
   return { reply: lines.join("\n"), citations, usedTools };

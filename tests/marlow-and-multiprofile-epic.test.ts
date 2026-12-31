@@ -303,13 +303,43 @@ describe("Marlow floating health guide & zero-PHI /demo sandbox", () => {
       const demoChat = await fetch(`${base}/api/demo/assistant/chat`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ profile: "default", message: "How did Maya sleep?" }),
+        body: JSON.stringify({ profile: "default", message: "Compare Alex's sleep and Maya's sleep." }),
       });
       expect(demoChat.status).toBe(200);
       const demoReply = (await demoChat.json()) as { reply: string; assistantName: string };
       expect(demoReply.assistantName).toBe("Marlow");
+      expect(demoReply.reply).toContain("Alex (Demo)");
       expect(demoReply.reply).toContain("Maya (Demo)");
       expect(demoReply.reply).not.toContain("PrivateOwner");
+
+      // "Active medications" prompt must NOT leak Exercise & Cardio via the word "active"
+      const medsChat = await fetch(`${base}/api/demo/assistant/chat`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          profile: "default",
+          message: "List my active medications with doses and note any recent medication changes.",
+        }),
+      });
+      const medsReply = (await medsChat.json()) as { reply: string };
+      expect(medsReply.reply).toContain("Lisinopril 10 mg tablet (Synthetic)");
+      expect(medsReply.reply).toContain("Once daily");
+      expect(medsReply.reply).not.toContain("Exercise & Cardio");
+
+      // Claire's clinical history prompt must include both Conditions & Allergies and Recent Doctor Visits
+      const claireChat = await fetch(`${base}/api/demo/assistant/chat`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          profile: "claire",
+          message: "Give me a clear summary of Claire (Demo)'s active conditions, allergies, clinical vitals, and recent doctor visits.",
+        }),
+      });
+      const claireReply = (await claireChat.json()) as { reply: string };
+      expect(claireReply.reply).toContain("Conditions & Allergies (Claire (Demo))");
+      expect(claireReply.reply).toContain("Sulfonamides (Synthetic Demo)");
+      expect(claireReply.reply).toContain("Hypothyroidism, stable on replacement");
+      expect(claireReply.reply).toContain("Recent Doctor Visits (Claire (Demo)");
     } finally {
       cache.close();
     }
