@@ -160,4 +160,139 @@ describe("EpicFhirAdapter", () => {
     expect(records.notes).toEqual([]);
     expect(warnings).toContain("Skipped DocumentReference: server returned HTTP 403");
   });
+
+  it("hydrates Binary/{id} clinical note bodies (preferring text/html over text/rtf) and blocks off-origin URLs", async () => {
+    const htmlBody = "<html><body><h3>Office Visit</h3><script>evil()</script><p>SYNTHETIC NOTE: Continue current plan &amp; recheck in 3 months.</p></body></html>";
+    const rtfBody = "{\\rtf1\\ansi{\\fonttbl{\\f0 Arial;}}\\f0\\fs24 SYNTHETIC RTF NOTE\\par Follow up as needed.}";
+    const docBundle: F.Bundle<F.DocumentReference> = {
+      resourceType: "Bundle",
+      type: "searchset",
+      entry: [
+        {
+          resource: {
+            resourceType: "DocumentReference",
+            id: "bin-doc-html",
+            date: "2026-12-20T15:00:00Z",
+            description: "Primary Care Follow-Up",
+            author: [{ display: "Dr. Synthetic One" }],
+            content: [
+              { attachment: { contentType: "text/rtf", url: "Binary/syn-rtf-unused" } },
+              { attachment: { contentType: "text/html", url: "Binary/syn-html-1" } },
+            ],
+          },
+        },
+        {
+          resource: {
+            resourceType: "DocumentReference",
+            id: "bin-doc-rtf",
+            date: "2026-11-10T10:00:00Z",
+            description: "Specialty Consult",
+            content: [{ attachment: { contentType: "text/rtf", url: `${FHIR_BASE}/Binary/syn-rtf-2` } }],
+          },
+        },
+        {
+          resource: {
+            resourceType: "DocumentReference",
+            id: "bin-doc-off-origin",
+            date: "2026-10-01T10:00:00Z",
+            description: "Untrusted URL Note",
+            content: [{ attachment: { contentType: "text/html", url: "https://evil.example.test/api/FHIR/R4/Binary/steal" } }],
+          },
+        },
+      ],
+    };
+
+    const { fetch, calls } = mockFetch([
+      (url) => (url.pathname.endsWith("/DocumentReference") ? { json: docBundle } : undefined),
+      (url) =>
+        url.pathname === "/api/FHIR/R4/Binary/syn-html-1"
+          ? {
+              json: {
+                resourceType: "Binary",
+                id: "syn-html-1",
+                contentType: "text/html",
+                data: Buffer.from(htmlBody, "utf8").toString("base64"),
+              },
+            }
+          : undefined,
+      (url) =>
+        url.pathname === "/api/FHIR/R4/Binary/syn-rtf-2"
+          ? {
+              json: {
+                resourceType: "Binary",
+                id: "syn-rtf-2",
+                contentType: "text/rtf",
+                data: Buffer.from(rtfBody, "utf8").toString("base64"),
+              },
+            }
+          : undefined,
+      ...epicRoutes(),
+    ]);
+
+    const client = new FhirClient({ baseUrl: FHIR_BASE, getAccessToken: token, fetchImpl: fetch });
+    expect(client.resolveBinaryUrl("https://evil.example.test/api/FHIR/R4/Binary/steal")).toBeUndefined();
+    expect(client.resolveBinaryUrl("Binary/../Patient/1")).toBeUndefined();
+    expect(client.resolveBinaryUrl("Patient/1")).toBeUndefined();
+
+    const adapter = new EpicFhirAdapter({ client, patientId: "synthetic-patient-001", grantedScopes: [...EPIC_READ_SCOPES] });
+    const { records, warnings } = await adapter.fetchAll();
+    expect(warnings).toEqual([]);
+    expect(records.notes).toHaveLength(3);
+    expect(records.notes[0]?.text).toContain("Continue current plan & recheck in 3 months.");
+    expect(records.notes[0]?.text).not.toMatch(/evil|script|</);
+    expect(records.notes[1]?.text).toContain("SYNTHETIC RTF NOTE");
+    expect(records.notes[1]?.text).toContain("Follow up as needed.");
+    expect(records.notes[2]?.text).toBeUndefined();
+    expect(calls.some((c) => c.url.includes("syn-rtf-unused"))).toBe(false);
+    expect(calls.every((c) => c.url.startsWith(FHIR_BASE))).toBe(true);
+  });
+
+  it("keeps note headers intact and warns once when patient/Binary.read is missing or returns 403", async () => {
+    const docBundle: F.Bundle<F.DocumentReference> = {
+      resourceType: "Bundle",
+      type: "searchset",
+      entry: Array.from({ length: 6 }, (_, i) => ({
+        resource: {
+          resourceType: "DocumentReference",
+          id: `bin-403-${i}`,
+          date: `2026-12-0${i + 1}T12:00:00Z`,
+          description: `Visit ${i + 1}`,
+          content: [{ attachment: { contentType: "text/html", url: `Binary/b-${i}` } }],
+        },
+      })),
+    };
+
+    // Case 1: scope missing -> 0 Binary calls, all 6 note headers retained.
+    const scopesWithoutBinary = EPIC_READ_SCOPES.filter((s) => s !== "patient/Binary.read");
+    const m1 = mockFetch([
+      (url) => (url.pathname.endsWith("/DocumentReference") ? { json: docBundle } : undefined),
+      ...epicRoutes(),
+    ]);
+    const a1 = new EpicFhirAdapter({
+      client: new FhirClient({ baseUrl: FHIR_BASE, getAccessToken: token, fetchImpl: m1.fetch }),
+      patientId: "synthetic-patient-001",
+      grantedScopes: [...scopesWithoutBinary],
+    });
+    const r1 = await a1.fetchAll();
+    expect(r1.records.notes).toHaveLength(6);
+    expect(r1.warnings).toContain("Skipped Binary clinical note bodies: scope not granted");
+    expect(m1.calls.some((c) => c.url.includes("/Binary/"))).toBe(false);
+
+    // Case 2: scope present but server returns 403 -> circuit-breaks early without failing sync.
+    const m2 = mockFetch([
+      (url) => (url.pathname.endsWith("/DocumentReference") ? { json: docBundle } : undefined),
+      (url) => (url.pathname.includes("/Binary/") ? { status: 403, json: { resourceType: "OperationOutcome" } } : undefined),
+      ...epicRoutes(),
+    ]);
+    const a2 = new EpicFhirAdapter({
+      client: new FhirClient({ baseUrl: FHIR_BASE, getAccessToken: token, fetchImpl: m2.fetch }),
+      patientId: "synthetic-patient-001",
+      grantedScopes: [...EPIC_READ_SCOPES],
+      noteBodyConcurrency: 1,
+    });
+    const r2 = await a2.fetchAll();
+    expect(r2.records.notes).toHaveLength(6);
+    expect(r2.warnings).toContain("Skipped Binary clinical note bodies: server returned HTTP 403");
+    expect(m2.calls.filter((c) => c.url.includes("/Binary/"))).toHaveLength(3);
+  });
 });

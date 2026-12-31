@@ -7,8 +7,11 @@
  * - Never logs response bodies.
  */
 import type { FetchLike } from "../../auth/oauth.js";
+import { decodeAttachmentData } from "../../mcp/sanitize.js";
 import { assertSecureUrl } from "./discovery.js";
-import type { Bundle, Resource } from "./fhir-types.js";
+import type { Binary, Bundle, Resource } from "./fhir-types.js";
+
+const BINARY_ID_RE = /^([A-Za-z0-9\-.]{1,128})$/;
 
 export class FhirHttpError extends Error {
   constructor(
@@ -60,6 +63,32 @@ export class FhirClient {
     }
   }
 
+  /**
+   * Resolve a DocumentReference attachment URL (`"Binary/<id>"` or `"{fhirBase}/Binary/<id>"`)
+   * strictly within the configured FHIR base origin+path. Returns `undefined` for off-origin
+   * or non-Binary URLs so Bearer tokens are never sent elsewhere.
+   */
+  resolveBinaryUrl(raw: string): string | undefined {
+    const trimmed = raw.trim();
+    if (!trimmed) return undefined;
+    const relMatch = /^\/?Binary\/([^/?#]+)$/.exec(trimmed);
+    if (relMatch) {
+      const id = relMatch[1]!;
+      return BINARY_ID_RE.test(id) ? this.resourceUrl(`Binary/${encodeURIComponent(id)}`) : undefined;
+    }
+    if (!this.isWithinBase(trimmed)) return undefined;
+    try {
+      const u = new URL(trimmed);
+      if (u.search || u.hash) return undefined;
+      const rel = u.pathname.slice(this.basePath.length);
+      const absMatch = /^Binary\/([^/?#]+)$/.exec(rel);
+      if (!absMatch || !BINARY_ID_RE.test(absMatch[1]!)) return undefined;
+      return this.resourceUrl(`Binary/${encodeURIComponent(absMatch[1]!)}`);
+    } catch {
+      return undefined;
+    }
+  }
+
   private async get<T>(url: string, resourceType?: string): Promise<T> {
     const token = await this.opts.getAccessToken();
     const res = await this.fetchImpl(url, {
@@ -81,6 +110,50 @@ export class FhirClient {
   async read<T extends Resource>(resourceType: string, id: string): Promise<T> {
     if (!/^[A-Za-z0-9\-.]{1,64}$/.test(id)) throw new Error("Invalid FHIR resource id");
     return this.get<T>(this.resourceUrl(`${resourceType}/${encodeURIComponent(id)}`), resourceType);
+  }
+
+  /**
+   * Read a same-base FHIR R4 `Binary` clinical note attachment, handling both standard
+   * `{ resourceType: "Binary", contentType, data }` JSON envelopes and direct text/HTML bodies.
+   */
+  async readBinary(rawUrl: string): Promise<{ contentType?: string; rawText: string } | undefined> {
+    const target = this.resolveBinaryUrl(rawUrl);
+    if (!target) return undefined;
+    const token = await this.opts.getAccessToken();
+    const res = await this.fetchImpl(target, {
+      method: "GET",
+      headers: { Accept: "application/fhir+json", Authorization: `Bearer ${token}` },
+      redirect: "error",
+      signal: AbortSignal.timeout(this.timeoutMs),
+    });
+    if (!res.ok) {
+      throw new FhirHttpError(`FHIR request for Binary failed (HTTP ${res.status})`, res.status, "Binary");
+    }
+    const headerType = (res.headers.get("content-type") ?? "").trim();
+    const bodyText = await res.text();
+    if (headerType.toLowerCase().includes("json") || bodyText.trimStart().startsWith("{")) {
+      try {
+        const parsed = JSON.parse(bodyText) as Partial<Binary>;
+        if (parsed && parsed.resourceType === "Binary") {
+          const b64 = typeof parsed.data === "string" ? parsed.data : typeof parsed.content === "string" ? parsed.content : undefined;
+          if (!b64) return undefined;
+          return { contentType: parsed.contentType ?? (headerType || undefined), rawText: decodeAttachmentData(b64) };
+        }
+      } catch {
+        // Fall through to raw text check if non-JSON content happened to start with `{` (e.g. RTF `{\rtf1`).
+      }
+    }
+    const lowerType = headerType.toLowerCase();
+    if (
+      lowerType.startsWith("text/") ||
+      lowerType.includes("xhtml") ||
+      lowerType.includes("xml") ||
+      lowerType.includes("rtf") ||
+      bodyText.trimStart().startsWith("{\\rtf")
+    ) {
+      return { contentType: headerType || undefined, rawText: bodyText };
+    }
+    return undefined;
   }
 
   /** Search and follow pagination, returning all matched resources of the requested type. */

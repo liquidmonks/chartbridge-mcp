@@ -460,7 +460,16 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
     background: var(--surface-2); border: 1px solid var(--border); border-radius: 13px;
     padding: 14px; margin-bottom: 10px;
   }
-  .note-text { white-space: pre-wrap; font-size: 13px; color: var(--muted); margin-top: 8px; max-height: 260px; overflow-y: auto; line-height: 1.55; }
+  .note-box.deferred {
+    content-visibility: auto;
+    contain-intrinsic-size: auto none auto 96px;
+  }
+  .note-disclosure { margin-top: 8px; }
+  .note-disclosure > summary {
+    cursor: pointer; font-size: 12.5px; font-weight: 600; color: var(--sage);
+    user-select: none;
+  }
+  .note-text { white-space: pre-wrap; font-size: 13px; color: var(--muted); margin-top: 8px; max-height: 320px; overflow-y: auto; line-height: 1.55; }
   input[type="search"] {
     width: 100%; max-width: 520px; padding: 12px 16px; border-radius: 13px;
     border: 1px solid var(--border); background: var(--surface); color: var(--text); font-size: 14px; outline: none;
@@ -1274,12 +1283,28 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
     if (!r.notes || r.notes.length === 0) {
       notesEl.innerHTML = '<div class="empty">No visit notes cached.</div>';
     } else {
-      notesEl.innerHTML = r.notes.map((n) =>
-        '<div class="note-box"><div><strong>' + esc(n.title) + "</strong> · " + esc((n.date || "").slice(0, 10)) +
-        (n.authors && n.authors.length ? " · " + esc(n.authors.join(", ")) : "") + "</div>" +
-        (n.text ? '<div class="note-text">' + esc(n.text) + "</div>" : '<div class="empty">No inline text available.</div>') +
-        "</div>"
-      ).join("");
+      const sortedNotes = [...r.notes].sort((a, b) => (b.date || "").localeCompare(a.date || ""));
+      notesEl.innerHTML = sortedNotes.map((n, idx) => {
+        const cls = idx >= 6 ? "note-box deferred" : "note-box";
+        const header =
+          "<div><strong>" + esc(n.title) + "</strong> · " + esc((n.date || "").slice(0, 10)) +
+          (n.authors && n.authors.length ? " · " + esc(n.authors.join(", ")) : "") + "</div>";
+        if (!n.text) {
+          return '<div class="' + cls + '">' + header + '<div class="empty">Note header synced (full note body requires Epic Binary.Read).</div></div>';
+        }
+        if (n.text.length <= 360) {
+          return '<div class="' + cls + '">' + header + '<div class="note-text">' + esc(n.text) + "</div></div>";
+        }
+        const preview = n.text.slice(0, 140).replace(/\\s+/g, " ").trim() + "…";
+        const openAttr = idx < 2 ? " open" : "";
+        return (
+          '<div class="' + cls + '">' + header +
+          '<details class="note-disclosure"' + openAttr + ">" +
+          "<summary>" + esc(preview) + "</summary>" +
+          '<div class="note-text">' + esc(n.text) + "</div>" +
+          "</details></div>"
+        );
+      }).join("");
     }
   }
 

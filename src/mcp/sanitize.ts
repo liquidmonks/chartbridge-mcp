@@ -5,9 +5,22 @@ import { redact } from "../logger.js";
 
 const MAX_NOTE_CHARS = 20_000;
 
+/** Strip basic RTF header groups and control words when a clinical note is RTF-encoded. */
+function stripRtfMarkup(input: string): string {
+  if (!/^\s*\{\\rtf/i.test(input)) return input;
+  return input
+    .replace(/\{\\\*?[^{}]*\}/g, " ")
+    .replace(/\{\\(?:fonttbl|colortbl|stylesheet|info)[^{}]*(?:\{[^{}]*\}[^{}]*)*\}/gi, " ")
+    .replace(/\\(?:par|pard|line|row)\b\s?/gi, "\n")
+    .replace(/\\tab\b\s?/gi, " ")
+    .replace(/\\'[0-9a-f]{2}/gi, " ")
+    .replace(/\\[a-z]+-?\d*\s?/gi, "")
+    .replace(/[{}]/g, "");
+}
+
 /** Convert clinical note HTML/RTF-ish/plain content to safe plain text. */
 export function sanitizeClinicalText(input: string, maxChars = MAX_NOTE_CHARS): string {
-  let text = input
+  let text = stripRtfMarkup(input)
     // Remove script/style blocks entirely.
     .replace(/<(script|style)[^>]*>[\s\S]*?<\/\1>/gi, " ")
     // Line-break-ish tags -> newlines.

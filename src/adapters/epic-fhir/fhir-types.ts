@@ -137,6 +137,13 @@ export interface DocumentReference extends Resource {
   context?: { period?: Period };
 }
 
+export interface Binary extends Resource {
+  resourceType: "Binary";
+  contentType?: string;
+  data?: string;
+  content?: string;
+}
+
 export interface BundleEntry<T extends Resource = Resource> {
   fullUrl?: string;
   resource?: T;
