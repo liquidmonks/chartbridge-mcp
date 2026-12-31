@@ -4,9 +4,13 @@
  * `fetch` so tests run fully offline.
  */
 import { z } from "zod";
+import type { DynamicClient } from "./dcr.js";
 import type { PkcePair } from "./pkce.js";
 
 export type FetchLike = typeof fetch;
+
+/** RFC 7523 §2.1 JWT bearer authorization grant (used by Epic dynamic clients). */
+export const JWT_BEARER_GRANT = "urn:ietf:params:oauth:grant-type:jwt-bearer";
 
 export interface AuthorizationUrlParams {
   authorizationEndpoint: string;
@@ -68,6 +72,11 @@ export interface StoredTokenSet {
   obtainedAt: number;
   /** Token endpoint used for refresh (discovered at login). */
   tokenEndpoint?: string;
+  /**
+   * Epic Dynamic Client Registration credentials (see dcr.ts). When present, expired access
+   * tokens are renewed with the JWT bearer grant instead of a refresh token. Vault-only.
+   */
+  dynamicClient?: DynamicClient;
 }
 
 export function toStoredTokenSet(
@@ -87,6 +96,7 @@ export function toStoredTokenSet(
     patientId: res.patient ?? previous?.patientId,
     obtainedAt: now,
     tokenEndpoint: previous?.tokenEndpoint,
+    ...(previous?.dynamicClient ? { dynamicClient: previous.dynamicClient } : {}),
   };
 }
 
@@ -195,6 +205,24 @@ export function refreshAccessToken(p: RefreshParams): Promise<TokenResponse> {
       client_id: p.clientId,
       client_secret: p.clientSecret,
     },
+    p.fetchImpl ?? fetch,
+  );
+}
+
+export interface JwtBearerParams {
+  tokenEndpoint: string;
+  /** The dynamic client ID issued by Dynamic Client Registration. */
+  clientId: string;
+  /** A signed JWT from `buildJwtBearerAssertion` (dcr.ts). */
+  assertion: string;
+  fetchImpl?: FetchLike;
+}
+
+/** RFC 7523 §2.1 token request: trade a self-signed JWT for a new access token. */
+export function jwtBearerGrant(p: JwtBearerParams): Promise<TokenResponse> {
+  return postForm(
+    p.tokenEndpoint,
+    { grant_type: JWT_BEARER_GRANT, assertion: p.assertion, client_id: p.clientId },
     p.fetchImpl ?? fetch,
   );
 }

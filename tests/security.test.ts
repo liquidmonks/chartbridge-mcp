@@ -95,7 +95,7 @@ describe("loopback HTTP transport", () => {
     const res = await rpc({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} });
     expect(res.status).toBe(200);
     const json = (await res.json()) as { result: { tools: Array<{ name: string }> } };
-    expect(json.result.tools).toHaveLength(7);
+    expect(json.result.tools).toHaveLength(11);
   });
 
   it("serves a tool call", async () => {
@@ -109,11 +109,118 @@ describe("loopback HTTP transport", () => {
     expect(json.result.structuredContent.count).toBe(2);
   });
 
+  it("serves the local-only web dashboard and read-only JSON APIs with strict CSP", async () => {
+    const htmlRes = await fetch(`${base}/`);
+    expect(htmlRes.status).toBe(200);
+    expect(htmlRes.headers.get("content-type")).toContain("text/html");
+    expect(htmlRes.headers.get("content-security-policy")).toContain("default-src 'none'");
+    expect(await htmlRes.text()).toContain("ChartBridge");
+
+    const liveRes = await fetch(`${base}/api/live?tzOffsetMinutes=0`);
+    expect(liveRes.status).toBe(200);
+    const live = (await liveRes.json()) as { latestHeartRate: { value: number } | null; todaySteps: { hourly: unknown[] } };
+    expect(live.latestHeartRate?.value).toBeGreaterThan(0);
+    expect(live.todaySteps.hourly).toHaveLength(24);
+
+    const detailRes = await fetch(`${base}/api/detail?type=heart-rate&hours=720&bucketMinutes=60`);
+    expect(detailRes.status).toBe(200);
+    const detail = (await detailRes.json()) as { type: string; totalMatching: number };
+    expect(detail.type).toBe("heart-rate");
+    expect(detail.totalMatching).toBeGreaterThan(0);
+
+    const overviewRes = await fetch(`${base}/api/overview?days=30`);
+    expect(overviewRes.status).toBe(200);
+    const overview = (await overviewRes.json()) as { metrics: Array<{ type: string }> };
+    expect(overview.metrics.some((m) => m.type === "steps")).toBe(true);
+
+    const recordsRes = await fetch(`${base}/api/records`);
+    expect(recordsRes.status).toBe(200);
+    const records = (await recordsRes.json()) as { records: { medications: unknown[] } };
+    expect(records.records.medications).toHaveLength(2);
+  });
+
   it("rejects foreign Origin headers and non-POST methods", async () => {
     const res = await rpc({ jsonrpc: "2.0", id: 3, method: "tools/list" }, { Origin: "https://evil.example.test" });
     expect(res.status).toBe(403);
+    expect((await fetch(`${base}/api/overview`, { headers: { Origin: "https://evil.example.test" } })).status).toBe(403);
     expect((await fetch(`${base}/mcp`)).status).toBe(405);
     expect((await fetch(`${base}/other`, { method: "POST" })).status).toBe(404);
+  });
+
+  it("enforces Bearer, capability-URL, and session-cookie auth when authToken is set", async () => {
+    const secret = "test-secret-token-123456";
+    const authedServer = await startHttp({ reader: cache, now: () => TEST_NOW }, silent, {
+      host: "127.0.0.1",
+      port: 0,
+      authToken: secret,
+    });
+    const authedBase = `http://127.0.0.1:${(authedServer.address() as { port: number }).port}`;
+    try {
+      // Public healthz, icon, and legal pages work without auth
+      expect((await fetch(`${authedBase}/healthz`)).status).toBe(200);
+      const iconRes = await fetch(`${authedBase}/icon.png`);
+      expect(iconRes.status).toBe(200);
+      expect(iconRes.headers.get("content-type")).toBe("image/png");
+      expect((await fetch(`${authedBase}/favicon.ico`)).status).toBe(200);
+
+      const privacyRes = await fetch(`${authedBase}/privacy`);
+      expect(privacyRes.status).toBe(200);
+      expect(await privacyRes.text()).toContain("Privacy Policy");
+
+      const termsRes = await fetch(`${authedBase}/terms`);
+      expect(termsRes.status).toBe(200);
+      expect(await termsRes.text()).toContain("Terms of Use");
+
+      // Unauthenticated dashboard renders sign-in page, and API/MCP reject with 401
+      const loginHtml = await (await fetch(`${authedBase}/`)).text();
+      expect(loginHtml).toContain("Unlock Health Hub");
+      expect(loginHtml).toContain("/icon.png");
+      expect((await fetch(`${authedBase}/api/overview`)).status).toBe(401);
+      expect(
+        (
+          await fetch(`${authedBase}/mcp`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
+            body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }),
+          })
+        ).status,
+      ).toBe(401);
+
+      // Bearer header on /mcp succeeds
+      const bearerRes = await fetch(`${authedBase}/mcp`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json, text/event-stream",
+          Authorization: `Bearer ${secret}`,
+        },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} }),
+      });
+      expect(bearerRes.status).toBe(200);
+
+      // Capability URL /mcp/<token> succeeds
+      const capRes = await fetch(`${authedBase}/mcp/${secret}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 3, method: "tools/list", params: {} }),
+      });
+      expect(capRes.status).toBe(200);
+
+      // Login sets HttpOnly cookie that unlocks dashboard API
+      const loginRes = await fetch(`${authedBase}/api/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token: secret }),
+      });
+      expect(loginRes.status).toBe(200);
+      const setCookie = loginRes.headers.get("set-cookie") ?? "";
+      expect(setCookie).toContain("cb_session=");
+      expect(setCookie).toContain("HttpOnly");
+      const cookiePair = setCookie.split(";")[0]!;
+      expect((await fetch(`${authedBase}/api/overview`, { headers: { Cookie: cookiePair } })).status).toBe(200);
+    } finally {
+      await new Promise((r) => authedServer.close(r));
+    }
   });
 });
 

@@ -26,12 +26,11 @@ export const ROLLUP_ONLY_DATA_TYPES = [
   "active-minutes",
   "calories-in-heart-rate-zone",
   "time-in-heart-rate-zone",
-  "daily-heart-rate-zones",
 ] as const;
 
 export type RollupOnlyDataType = (typeof ROLLUP_ONLY_DATA_TYPES)[number];
 
-/** Data types ChartBridge lists for the vitals tool (all support `list`). */
+/** Core data types ChartBridge lists for the vitals tool (all support `list`). */
 export const VITAL_LIST_DATA_TYPES = [
   "heart-rate",
   "daily-resting-heart-rate",
@@ -41,7 +40,19 @@ export const VITAL_LIST_DATA_TYPES = [
   "steps",
 ] as const;
 
-export type VitalListDataType = (typeof VITAL_LIST_DATA_TYPES)[number];
+/** Additional read-only Google Health v4 list types covered by the same three scopes. */
+export const EXTRA_LIST_DATA_TYPES = [
+  "distance",
+  "exercise",
+  "daily-heart-rate-variability",
+  "daily-respiratory-rate",
+  "daily-heart-rate-zones",
+  "body-fat",
+] as const;
+
+export const ALL_LIST_DATA_TYPES = [...VITAL_LIST_DATA_TYPES, ...EXTRA_LIST_DATA_TYPES] as const;
+
+export type VitalListDataType = (typeof ALL_LIST_DATA_TYPES)[number];
 
 export function isRollupOnly(dataType: string): dataType is RollupOnlyDataType {
   return (ROLLUP_ONLY_DATA_TYPES as readonly string[]).includes(dataType);

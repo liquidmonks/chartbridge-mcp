@@ -84,10 +84,18 @@ export type VitalType =
   | "weight"
   | "height"
   | "bmi"
+  | "body-fat"
   | "body-temperature"
   | "respiratory-rate"
+  | "hrv"
   | "sleep"
   | "steps"
+  | "distance"
+  | "active-minutes"
+  | "calories"
+  | "floors"
+  | "heart-rate-zone"
+  | "exercise"
   | "other";
 
 export interface VitalComponent {
@@ -104,6 +112,8 @@ export interface Vital {
   unit?: string;
   /** Multi-component vitals such as blood pressure (systolic/diastolic). */
   components?: VitalComponent[];
+  /** Optional granular structured details (e.g. sleep stages/wake-up count, workout metricsSummary). */
+  details?: Record<string, unknown>;
   effectiveDate: string;
   effectiveEnd?: string;
   codes: CodedValue[];
@@ -138,6 +148,8 @@ export function emptyRecords(): NormalizedRecords {
 
 export interface SyncResult {
   source: SourceId;
+  /** Profile id this sync belongs to (defaults to "default"). */
+  profile?: string;
   records: NormalizedRecords;
   grantedScopes: string[];
   warnings: string[];
@@ -146,6 +158,8 @@ export interface SyncResult {
 /** Contract every read-only data source adapter implements. */
 export interface HealthDataAdapter {
   readonly source: SourceId;
+  /** Profile id this adapter fetches for (defaults to "default"). */
+  readonly profile?: string;
   /** Fetch and normalize everything the granted scopes allow. Must be read-only. */
   fetchAll(): Promise<SyncResult>;
 }
