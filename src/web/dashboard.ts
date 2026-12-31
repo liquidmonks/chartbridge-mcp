@@ -1,0 +1,1776 @@
+/**
+ * Private web dashboard for ChartBridge MCP.
+ *
+ * Self-contained HTML/CSS/SVG/JS (zero external URLs, zero CDN, zero telemetry).
+ * Warm editorial health palette (Alabaster Linen light mode + Volcanic Charcoal dark mode,
+ * zero SaaS blue/navy), on-demand live refresh, and a built-in plain-English Tutorial.
+ */
+
+export interface LoginRenderOptions {
+  googleSignInEnabled?: boolean;
+  tokenLoginEnabled?: boolean;
+}
+
+export interface DashboardRenderOptions {
+  showSignOut?: boolean;
+}
+
+const escapeHtml = (s: string) =>
+  s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] ?? c);
+
+export function renderLoginHtml(opts: LoginRenderOptions = {}): string {
+  const googleEnabled = Boolean(opts.googleSignInEnabled);
+  const tokenEnabled = opts.tokenLoginEnabled ?? true;
+
+  const googleBtnHtml = googleEnabled
+    ? `<a class="google-btn" href="/auth/google">
+        <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+          <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"/>
+          <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24z"/>
+          <path fill="#FBBC05" d="M5.27 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.98-3.09z"/>
+          <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"/>
+        </svg>
+        Sign in with Google
+      </a>`
+    : "";
+
+  const tokenFormInner = `<form id="login-form">
+      <input type="password" id="token" placeholder="Paste access token" autocomplete="current-password" required />
+      <button type="submit">Unlock Health Hub</button>
+      <div class="err" id="err"></div>
+    </form>`;
+
+  const tokenSectionHtml = tokenEnabled
+    ? googleEnabled
+      ? `<details class="token-fallback">
+          <summary>Or unlock with private access token</summary>
+          <div class="token-fallback-body">${tokenFormInner}</div>
+        </details>`
+      : tokenFormInner
+    : "";
+
+  const subtitle = googleEnabled
+    ? "Sign in with an authorized Google account to open your encrypted Google Health &amp; LiveWell dashboard."
+    : "Enter your private access token to unlock your encrypted Google Health &amp; LiveWell dashboard.";
+
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<link rel="icon" type="image/png" href="/icon.png" />
+<title>ChartBridge — Unlock Your Health Hub</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif;
+    color: #1c1917;
+    background:
+      radial-gradient(640px circle at 12% 15%, rgba(31, 122, 92, 0.10), transparent 60%),
+      radial-gradient(560px circle at 88% 85%, rgba(217, 72, 72, 0.08), transparent 60%),
+      #f7f4ef;
+  }
+  .card {
+    width: 100%; max-width: 420px; padding: 34px 30px; border-radius: 22px;
+    background: #ffffff;
+    border: 1px solid #e7e0d6;
+    box-shadow: 0 20px 50px rgba(28, 25, 23, 0.08);
+  }
+  .logo {
+    width: 48px; height: 48px; border-radius: 13px; margin-bottom: 16px;
+    overflow: hidden; border: 1px solid #e7e0d6;
+  }
+  .logo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  h1 { margin: 0 0 6px; font-size: 22px; font-weight: 700; letter-spacing: -0.02em; color: #1c1917; }
+  p { margin: 0 0 22px; font-size: 13.5px; color: #78716c; line-height: 1.5; }
+  .google-btn {
+    width: 100%; padding: 12px 16px; border-radius: 12px; border: 1px solid #d6cec2;
+    background: #ffffff; color: #1c1917; text-decoration: none;
+    font-weight: 700; font-size: 14px; display: inline-flex; align-items: center; justify-content: center; gap: 10px;
+    transition: background 0.15s, border-color 0.15s, transform 0.1s;
+    box-shadow: 0 2px 6px rgba(28, 25, 23, 0.05);
+  }
+  .google-btn:hover { background: #faf8f5; border-color: #1f7a5c; }
+  .google-btn:active { transform: scale(0.99); }
+  .token-fallback { margin-top: 18px; border-top: 1px solid #ece5db; padding-top: 14px; }
+  .token-fallback summary {
+    cursor: pointer; font-size: 12.5px; color: #78716c; font-weight: 600; list-style: none; text-align: center;
+  }
+  .token-fallback summary::-webkit-details-marker { display: none; }
+  .token-fallback summary:hover { color: #1f7a5c; }
+  .token-fallback-body { margin-top: 14px; }
+  input {
+    width: 100%; padding: 12px 14px; border-radius: 12px; font-size: 14px;
+    border: 1px solid #d6cec2; background: #faf8f5; color: #1c1917;
+    margin-bottom: 14px; outline: none; transition: border-color 0.2s, box-shadow 0.2s;
+  }
+  input:focus { border-color: #1f7a5c; box-shadow: 0 0 0 3px rgba(31, 122, 92, 0.14); }
+  button {
+    width: 100%; padding: 12px 16px; border-radius: 12px; border: none; cursor: pointer;
+    background: #1f7a5c; color: #ffffff;
+    font-weight: 700; font-size: 14px; transition: background 0.15s, transform 0.1s;
+  }
+  button:hover { background: #19644b; }
+  button:active { transform: scale(0.99); }
+  .err { color: #d94848; font-size: 13px; margin-top: 12px; min-height: 18px; }
+  .legal { margin-top: 14px; display: flex; justify-content: center; gap: 14px; font-size: 12px; color: #78716c; }
+  .legal a { color: #1f7a5c; text-decoration: none; font-weight: 600; }
+  .legal a:hover { text-decoration: underline; }
+</style>
+</head>
+<body>
+  <main class="card">
+    <div class="logo">
+      <img src="/icon.png" alt="ChartBridge" width="48" height="48" />
+    </div>
+    <h1>ChartBridge</h1>
+    <p>${subtitle}</p>
+    ${googleBtnHtml}
+    ${tokenSectionHtml}
+    <div class="legal">
+      <a href="/privacy">Privacy Policy</a>
+      <span>&middot;</span>
+      <a href="/terms">Terms of Use</a>
+    </div>
+  </main>
+<script>
+const loginForm = document.getElementById("login-form");
+if (loginForm) {
+  loginForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const err = document.getElementById("err");
+    err.textContent = "";
+    const token = document.getElementById("token").value.trim();
+    const res = await fetch("/api/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token }) });
+    if (res.ok) { location.reload(); } else { err.textContent = "Invalid access token. Please try again."; }
+  });
+}
+</script>
+</body>
+</html>`;
+}
+
+export function renderAuthErrorHtml(message: string): string {
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<link rel="icon" type="image/png" href="/icon.png" />
+<title>Sign-In Not Permitted — ChartBridge</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif;
+    color: #1c1917; background: #f7f4ef;
+  }
+  .card {
+    width: 100%; max-width: 420px; padding: 32px 28px; border-radius: 22px;
+    background: #ffffff; border: 1px solid #e7e0d6; box-shadow: 0 20px 50px rgba(28, 25, 23, 0.08);
+  }
+  h1 { margin: 0 0 10px; font-size: 20px; font-weight: 700; color: #d94848; }
+  p { margin: 0 0 20px; font-size: 14px; color: #57534e; line-height: 1.5; }
+  a.btn {
+    display: inline-block; padding: 10px 16px; border-radius: 12px; background: #1f7a5c;
+    color: #ffffff; text-decoration: none; font-weight: 700; font-size: 13.5px;
+  }
+  a.btn:hover { background: #19644b; }
+</style>
+</head>
+<body>
+  <main class="card">
+    <h1>Sign-In Unavailable</h1>
+    <p>${escapeHtml(message)}</p>
+    <a class="btn" href="/">Back to Sign In</a>
+  </main>
+</body>
+</html>`;
+}
+
+export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRenderOptions = {}): string {
+  const safeEndpoint = mcpEndpointUrl.replace(/[<>&"']/g, "");
+  const signOutBtnHtml = opts.showSignOut
+    ? '<button id="btn-logout" title="Sign out of this browser">Sign Out</button>'
+    : "";
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<link rel="icon" type="image/png" href="/icon.png" />
+<title>ChartBridge — Personal Health &amp; AI Hub</title>
+<style>
+  :root {
+    --bg: #f7f4ef;
+    --bg-accent-1: rgba(31, 122, 92, 0.08);
+    --bg-accent-2: rgba(217, 72, 72, 0.06);
+    --surface: #ffffff;
+    --surface-2: #f2ede5;
+    --header-bg: rgba(255, 255, 255, 0.88);
+    --border: #e6dfd4;
+    --border-strong: #d4cab9;
+    --text: #1c1917;
+    --muted: #6b645c;
+    --subtle: #8c847a;
+    --sage: #1f7a5c;
+    --sage-soft: rgba(31, 122, 92, 0.11);
+    --coral: #d94848;
+    --coral-soft: rgba(217, 72, 72, 0.10);
+    --amber: #d97706;
+    --moss: #4d7c0f;
+    --plum: #7c5cbf;
+    --jade: #0f766e;
+    --ring-track: #ebe4d9;
+    --shadow: 0 8px 28px rgba(28, 25, 23, 0.06);
+    --code-bg: #221f1c;
+    --code-text: #f3ede4;
+    --radius: 18px;
+  }
+  [data-theme="dark"] {
+    --bg: #141210;
+    --bg-accent-1: rgba(46, 155, 116, 0.10);
+    --bg-accent-2: rgba(232, 93, 93, 0.08);
+    --surface: #1e1b18;
+    --surface-2: #282420;
+    --header-bg: rgba(26, 23, 20, 0.86);
+    --border: #332d27;
+    --border-strong: #473f37;
+    --text: #f5f0e8;
+    --muted: #b0a79b;
+    --subtle: #857c70;
+    --sage: #34a87e;
+    --sage-soft: rgba(52, 168, 126, 0.16);
+    --coral: #f06565;
+    --coral-soft: rgba(240, 101, 101, 0.14);
+    --amber: #f59e0b;
+    --moss: #84cc16;
+    --plum: #a78bfa;
+    --jade: #2dd4bf;
+    --ring-track: #332d27;
+    --shadow: 0 12px 32px rgba(0, 0, 0, 0.38);
+    --code-bg: #110f0d;
+    --code-text: #e8e0d5;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; color: var(--text); line-height: 1.5;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif;
+    background:
+      radial-gradient(880px circle at 6% 0%, var(--bg-accent-1), transparent 55%),
+      radial-gradient(740px circle at 95% 10%, var(--bg-accent-2), transparent 55%),
+      var(--bg);
+    transition: background-color 0.2s, color 0.2s;
+  }
+  .num { font-variant-numeric: tabular-nums; }
+  .wrap { max-width: 1200px; margin: 0 auto; padding: 20px 20px 72px; }
+
+  /* Sticky warm header */
+  header {
+    position: sticky; top: 12px; z-index: 20;
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 13px 18px; border-radius: 20px; margin-bottom: 20px;
+    background: var(--header-bg); backdrop-filter: blur(18px);
+    border: 1px solid var(--border); box-shadow: var(--shadow);
+  }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .brand-icon {
+    width: 40px; height: 40px; border-radius: 12px; flex-shrink: 0;
+    overflow: hidden; border: 1px solid var(--border);
+  }
+  .brand-icon img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .brand h1 { margin: 0; font-size: 18px; font-weight: 700; letter-spacing: -0.02em; }
+  .brand p { margin: 1px 0 0; color: var(--muted); font-size: 12px; }
+  .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .pill {
+    display: inline-flex; align-items: center; gap: 6px; padding: 6px 11px;
+    border-radius: 999px; background: var(--surface-2); border: 1px solid var(--border);
+    font-size: 11.5px; color: var(--muted); font-weight: 500;
+  }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--subtle); }
+  .dot.ok { background: var(--sage); }
+  button {
+    cursor: pointer; border: 1px solid var(--border); background: var(--surface);
+    color: var(--text); border-radius: 11px; padding: 8px 14px; font-size: 12.5px; font-weight: 600;
+    transition: border-color 0.15s, background 0.15s, transform 0.1s;
+    display: inline-flex; align-items: center; gap: 6px;
+  }
+  button:hover { border-color: var(--sage); background: var(--surface-2); }
+  button:active { transform: scale(0.98); }
+  button.primary {
+    background: var(--sage); border-color: var(--sage); color: #ffffff;
+  }
+  button.primary:hover { filter: brightness(1.08); background: var(--sage); }
+  button:disabled { opacity: 0.55; cursor: wait; }
+  .toast { font-size: 12px; color: var(--sage); font-weight: 600; }
+  .profile-switcher {
+    display: inline-flex; align-items: center; gap: 3px; padding: 3px;
+    border-radius: 999px; background: var(--surface-2); border: 1px solid var(--border);
+  }
+  .profile-btn {
+    padding: 5px 11px; border-radius: 999px; border: 1px solid transparent;
+    background: transparent; color: var(--muted); font-size: 12px; font-weight: 600;
+  }
+  .profile-btn:hover { color: var(--text); background: var(--surface); border-color: transparent; }
+  .profile-btn.active {
+    background: var(--sage); color: #ffffff; border-color: var(--sage);
+  }
+  .profile-btn.active:hover { background: var(--sage); color: #ffffff; }
+
+  /* Segmented navigation */
+  .tabs {
+    display: inline-flex; flex-wrap: wrap; gap: 6px; padding: 5px; border-radius: 15px;
+    background: var(--surface-2); border: 1px solid var(--border); margin-bottom: 22px;
+  }
+  .tab {
+    padding: 8px 15px; border-radius: 11px; border: 1px solid transparent;
+    background: transparent; color: var(--muted); font-weight: 600; font-size: 13px;
+  }
+  .tab:hover { color: var(--text); background: var(--surface); border-color: transparent; }
+  .tab.active {
+    background: var(--surface); border-color: var(--border); color: var(--text);
+    box-shadow: 0 3px 10px rgba(28, 25, 23, 0.08);
+  }
+
+  /* Live Today Cockpit */
+  .live-header {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    gap: 10px; margin-bottom: 14px;
+  }
+  .live-title-group { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .live-title-group h2 { margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -0.02em; }
+  .live-badge {
+    display: inline-flex; align-items: center; gap: 7px; font-size: 11.5px; font-weight: 600;
+    color: var(--sage); background: var(--sage-soft); border: 1px solid rgba(31, 122, 92, 0.25);
+    padding: 4px 11px; border-radius: 999px;
+  }
+  .pulse {
+    width: 8px; height: 8px; border-radius: 50%; background: var(--coral);
+    animation: cb-pulse 1.8s infinite ease-in-out;
+  }
+  @keyframes cb-pulse {
+    0%, 100% { transform: scale(0.88); opacity: 0.7; }
+    50% { transform: scale(1.25); opacity: 1; }
+  }
+  @keyframes cb-beat {
+    0%, 100% { transform: scale(1); }
+    14% { transform: scale(1.16); }
+    28% { transform: scale(1); }
+    42% { transform: scale(1.1); }
+    70% { transform: scale(1); }
+  }
+  .heart-beat { animation: cb-beat 1.8s infinite ease-in-out; transform-origin: center; }
+
+  .hero-grid {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 16px; margin-bottom: 16px;
+  }
+  .hero-card {
+    position: relative; overflow: hidden; border-radius: 22px; padding: 22px;
+    background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow);
+  }
+  .hero-card.hr-accent { border-top: 3px solid var(--coral); }
+  .hero-card.steps-accent { border-top: 3px solid var(--sage); }
+  .hero-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 14px; }
+  .eyebrow {
+    display: inline-flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 700;
+    text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted);
+  }
+  .hero-val {
+    font-size: 46px; font-weight: 800; letter-spacing: -0.03em; line-height: 1.05; margin-top: 8px;
+  }
+  .hero-val span { font-size: 16px; font-weight: 600; color: var(--muted); margin-left: 5px; }
+  .hero-sub { font-size: 12.5px; color: var(--muted); margin-top: 6px; }
+  .stat-pills { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+  .stat-pill {
+    font-size: 11.5px; font-weight: 600; padding: 3px 9px; border-radius: 8px;
+    background: var(--surface-2); border: 1px solid var(--border); color: var(--text);
+  }
+  .live-chart { width: 100%; height: 84px; margin-top: 14px; display: block; }
+  .axis-row {
+    display: flex; justify-content: space-between; font-size: 10.5px; color: var(--subtle); margin-top: 4px;
+  }
+  .ring-legend { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; font-size: 11.5px; color: var(--muted); }
+  .ring-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px; }
+
+  /* Mini stat tiles */
+  .mini-row {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(168px, 1fr)); gap: 12px; margin-bottom: 28px;
+  }
+  .mini-card {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 14px 16px;
+    box-shadow: var(--shadow); transition: border-color 0.2s, transform 0.15s;
+  }
+  .mini-card:hover { border-color: var(--border-strong); transform: translateY(-1px); }
+  .mini-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .mini-label { font-size: 11px; color: var(--muted); font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; }
+  .mini-val { font-size: 23px; font-weight: 800; margin-top: 6px; letter-spacing: -0.02em; }
+  .mini-val span { font-size: 12px; color: var(--muted); font-weight: 600; margin-left: 3px; }
+
+  /* Historical trends */
+  .section-bar {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    gap: 12px; margin-bottom: 14px;
+  }
+  .section-bar h2 { margin: 0; font-size: 18px; font-weight: 700; letter-spacing: -0.02em; }
+  .range-group {
+    display: inline-flex; gap: 4px; padding: 3px; border-radius: 11px;
+    background: var(--surface-2); border: 1px solid var(--border);
+  }
+  .range-btn { padding: 5px 12px; border-radius: 8px; border: none; background: transparent; color: var(--muted); font-size: 12px; }
+  .range-btn.active { background: var(--surface); color: var(--sage); box-shadow: 0 2px 6px rgba(0, 0, 0, 0.06); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
+  .card {
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 17px;
+    display: flex; flex-direction: column; gap: 8px; box-shadow: var(--shadow);
+    transition: border-color 0.2s, transform 0.15s;
+  }
+  .card:hover { border-color: var(--border-strong); transform: translateY(-2px); }
+  .card-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .card-title { font-size: 12.5px; color: var(--muted); font-weight: 600; display: inline-flex; align-items: center; gap: 6px; }
+  .card-date { font-size: 11px; color: var(--subtle); }
+  .card-val { font-size: 28px; font-weight: 800; letter-spacing: -0.02em; }
+  .card-val span { font-size: 13px; font-weight: 600; color: var(--muted); margin-left: 4px; }
+  .card-stats { display: flex; gap: 12px; font-size: 11.5px; color: var(--muted); }
+  .spark { width: 100%; height: 50px; margin-top: 4px; }
+
+  /* Panels, tables, Tutorial */
+  .panel {
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 22px; margin-bottom: 16px; box-shadow: var(--shadow);
+  }
+  .panel h3 { margin: 0 0 12px; font-size: 16px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+  .banner {
+    background: var(--surface-2); border: 1px solid var(--border);
+    border-radius: 14px; padding: 12px 16px; font-size: 12.5px; color: var(--muted); margin-bottom: 18px;
+  }
+  .banner.allergy {
+    background: var(--coral-soft); border-color: rgba(217, 72, 72, 0.35); color: var(--coral);
+  }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.04em; }
+  tr:last-child td { border-bottom: none; }
+  .badge {
+    display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 11px; font-weight: 600;
+    background: var(--surface-2); border: 1px solid var(--border); color: var(--muted);
+  }
+  .badge.active { border-color: rgba(31, 122, 92, 0.35); color: var(--sage); background: var(--sage-soft); }
+  .note-box {
+    background: var(--surface-2); border: 1px solid var(--border); border-radius: 13px;
+    padding: 14px; margin-bottom: 10px;
+  }
+  .note-text { white-space: pre-wrap; font-size: 13px; color: var(--muted); margin-top: 8px; max-height: 260px; overflow-y: auto; line-height: 1.55; }
+  input[type="search"] {
+    width: 100%; max-width: 520px; padding: 12px 16px; border-radius: 13px;
+    border: 1px solid var(--border); background: var(--surface); color: var(--text); font-size: 14px; outline: none;
+  }
+  input[type="search"]:focus { border-color: var(--sage); box-shadow: 0 0 0 3px var(--sage-soft); }
+
+  /* Feature & Tutorial cards */
+  .feature-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; margin-top: 14px; }
+  .feature-card {
+    background: var(--surface-2); border: 1px solid var(--border); border-radius: 15px; padding: 16px;
+  }
+  .feature-card h4 { margin: 0 0 6px; font-size: 14.5px; color: var(--text); }
+  .feature-card p { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.5; }
+  .step-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; margin-top: 14px; }
+  .step-card {
+    background: var(--surface-2); border: 1px solid var(--border); border-radius: 15px; padding: 18px;
+  }
+  .step-num {
+    width: 28px; height: 28px; border-radius: 999px; background: var(--sage); color: #fff;
+    display: inline-flex; align-items: center; justify-content: center; font-weight: 800; font-size: 13px; margin-bottom: 10px;
+  }
+  .step-card h4 { margin: 0 0 6px; font-size: 15px; }
+  .step-card p { margin: 0; font-size: 13px; color: var(--muted); }
+  .agent-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; margin-top: 14px; }
+  .agent-card {
+    background: var(--surface-2); border: 1px solid var(--border); border-radius: 15px; padding: 16px;
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .agent-card h4 { margin: 0; font-size: 14.5px; display: flex; align-items: center; justify-content: space-between; }
+  .agent-card p { margin: 0; font-size: 12.5px; color: var(--muted); }
+  pre {
+    background: var(--code-bg); border: 1px solid var(--border); border-radius: 11px;
+    padding: 11px 13px; overflow-x: auto; font-size: 12px; color: var(--code-text); margin: 0;
+  }
+  .copy-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .copy-btn { padding: 5px 11px; font-size: 11.5px; border-radius: 8px; }
+  .prompt-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .prompt-chip {
+    font-size: 12.5px; padding: 7px 13px; border-radius: 999px;
+    background: var(--sage-soft); border: 1px solid rgba(31, 122, 92, 0.28); color: var(--sage); font-weight: 500;
+  }
+  .empty { color: var(--muted); font-size: 13px; padding: 12px 0; }
+  .hidden { display: none; }
+  .clickable { cursor: pointer; }
+  .clickable:hover { border-color: var(--sage); }
+  .inspect-hint { font-size: 11px; color: var(--sage); font-weight: 600; opacity: 0.85; }
+  dialog.detail-dialog {
+    width: min(780px, calc(100vw - 32px)); max-width: 780px; max-height: 88vh;
+    margin: auto; padding: 0; color: var(--text);
+    background: var(--surface); border: 1px solid var(--border-strong); border-radius: 22px;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.42);
+  }
+  dialog.detail-dialog[open] {
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  dialog.detail-dialog:modal {
+    overscroll-behavior: contain;
+  }
+  dialog.detail-dialog::backdrop {
+    overflow: hidden; overscroll-behavior: contain; background: rgba(15, 13, 11, 0.68);
+  }
+  body:has(dialog.detail-dialog[open]) .pulse,
+  body:has(dialog.detail-dialog[open]) .heart-beat {
+    animation-play-state: paused;
+  }
+  .modal-head {
+    flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 20px 24px 14px; border-bottom: 1px solid var(--border); background: var(--surface);
+  }
+  .modal-head h3 { margin: 0; font-size: 19px; font-weight: 700; }
+  .modal-body {
+    flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch; padding: 16px 24px 24px;
+  }
+  .stage-bar {
+    display: flex; height: 14px; border-radius: 999px; overflow: hidden;
+    background: var(--ring-track); margin: 10px 0 8px;
+  }
+  .session-card {
+    background: var(--surface-2); border: 1px solid var(--border); border-radius: 15px;
+    padding: 15px; margin-bottom: 12px;
+  }
+  .session-card:nth-child(n + 5) {
+    content-visibility: auto; contain-intrinsic-size: auto 180px;
+  }
+  .session-top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px; }
+  .session-metrics { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .awake-list { font-size: 12px; color: var(--muted); margin-top: 8px; line-height: 1.5; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <div class="brand-icon">
+        <img src="/icon.png" alt="ChartBridge" width="40" height="40" />
+      </div>
+      <div>
+        <h1>ChartBridge</h1>
+        <p>Personal Health Cockpit &amp; Private AI Chart Assistant</p>
+      </div>
+    </div>
+    <div class="controls">
+      <div class="profile-switcher hidden" id="profile-switcher" role="group" aria-label="Switch health profile"></div>
+      <span class="pill" id="pill-google"><span class="dot"></span>Google Health</span>
+      <span class="pill" id="pill-epic"><span class="dot"></span>Epic / LiveWell</span>
+      <button class="primary" id="btn-live-sync">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>
+        Refresh Live
+      </button>
+      <button id="btn-sync">Full Sync</button>
+      <button id="btn-theme" title="Switch light or dark theme">Dark Mode</button>
+      ${signOutBtnHtml}
+      <span class="toast" id="sync-status"></span>
+    </div>
+  </header>
+
+  <nav class="tabs">
+    <button class="tab active" data-tab="google">Live &amp; Google Health</button>
+    <button class="tab" data-tab="chart">Medical Chart (LiveWell)</button>
+    <button class="tab" data-tab="search">Search Records</button>
+    <button class="tab" data-tab="agents">Connect AI Agents</button>
+    <button class="tab" data-tab="tutorial">Tutorial &amp; Features</button>
+  </nav>
+
+  <section id="view-google">
+    <div id="profile-disconnected-banner" class="banner hidden"></div>
+    <div class="live-header">
+      <div class="live-title-group">
+        <h2>Today's Vitals</h2>
+        <span class="live-badge"><span class="pulse"></span><span id="live-badge-text">On-Demand Fresh · Zero Idle Polling</span></span>
+      </div>
+      <span class="card-date" id="live-updated">Checking latest watch data...</span>
+    </div>
+
+    <div class="hero-grid">
+      <div class="hero-card hr-accent clickable" data-detail-type="heart-rate" data-detail-title="Heart Rate">
+        <div class="hero-top">
+          <div>
+            <div class="eyebrow">
+              <svg class="heart-beat" width="15" height="15" viewBox="0 0 24 24" fill="var(--coral)" stroke="var(--coral)" stroke-width="1.5"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path></svg>
+              Heart Rate
+            </div>
+            <div class="hero-val num" id="live-hr">—<span>bpm</span></div>
+            <div class="hero-sub" id="live-hr-sub">Tap Refresh Live for your newest watch reading.</div>
+            <div class="stat-pills" id="live-hr-pills"></div>
+          </div>
+          <span class="inspect-hint">Details →</span>
+        </div>
+        <div id="live-hr-chart"></div>
+        <div class="axis-row"><span>Earlier today</span><span>Latest reading</span></div>
+      </div>
+
+      <div class="hero-card steps-accent clickable" data-detail-type="steps" data-detail-title="Steps">
+        <div class="hero-top">
+          <div>
+            <div class="eyebrow">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--sage)" stroke-width="2.3"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"></path></svg>
+              Today's Steps &amp; Activity
+            </div>
+            <div class="hero-val num" id="live-steps">—<span>steps</span></div>
+            <div class="hero-sub" id="live-steps-sub">Daily goal: 10,000 steps</div>
+            <div class="ring-legend" id="live-ring-legend"></div>
+          </div>
+          <div style="display:flex; flex-direction:column; align-items:flex-end; gap:4px;">
+            <span class="inspect-hint">Details →</span>
+            <div id="live-steps-ring"></div>
+          </div>
+        </div>
+        <div id="live-steps-chart"></div>
+        <div class="axis-row"><span>12a</span><span>6a</span><span>12p</span><span>6p</span><span>11p</span></div>
+      </div>
+    </div>
+
+    <div class="mini-row" id="live-mini-row"></div>
+
+    <div class="section-bar">
+      <h2>Historical Trends</h2>
+      <div class="range-group" id="overview-range-group">
+        <button class="range-btn" data-days="7">7d</button>
+        <button class="range-btn active" data-days="30">30d</button>
+        <button class="range-btn" data-days="90">90d</button>
+        <button class="range-btn" data-days="365">1y</button>
+        <button class="range-btn" data-days="3650">All</button>
+      </div>
+    </div>
+    <div id="google-grid" class="grid"></div>
+    <div id="google-empty" class="panel empty hidden">No Google Health metrics cached for this window yet. Click <strong>Full Sync</strong> to pull your latest history.</div>
+  </section>
+
+  <section id="view-chart" class="hidden">
+    <div id="allergy-banner" class="banner allergy hidden"></div>
+    <div class="panel">
+      <h3>Patient Summary</h3>
+      <div id="patient-demographics" class="empty">Loading...</div>
+    </div>
+    <div class="panel">
+      <h3>Medications</h3>
+      <div id="meds-wrap"></div>
+    </div>
+    <div class="panel">
+      <h3>Conditions</h3>
+      <div id="conds-wrap"></div>
+    </div>
+    <div class="panel">
+      <h3>Clinical Vitals &amp; Labs (Epic)</h3>
+      <div id="epic-vitals-wrap"></div>
+    </div>
+    <div class="panel">
+      <h3>Immunizations</h3>
+      <div id="imm-wrap"></div>
+    </div>
+    <div class="panel">
+      <h3>Visit Notes</h3>
+      <div id="notes-wrap"></div>
+    </div>
+  </section>
+
+  <section id="view-search" class="hidden">
+    <div class="section-bar">
+      <h2>Search Across Google Health &amp; Medical Chart</h2>
+    </div>
+    <div style="margin-bottom: 14px;">
+      <input type="search" id="search-input" placeholder="Search heart rate, steps, medications, conditions, labs, visit notes..." />
+    </div>
+    <div id="search-results" class="panel empty">Type at least 2 characters to search your encrypted health cache.</div>
+  </section>
+
+  <section id="view-agents" class="hidden">
+    <div class="panel">
+      <h3>Connect Gemini, Claude, ChatGPT &amp; Grok to Your Health Data</h3>
+      <p style="color:var(--muted); font-size:13.5px; margin:0 0 14px;">
+        ChartBridge gives your AI assistants <strong>read-only</strong> access to your live vitals and medical chart through 9 specialized MCP tools (including <code>get_live_vitals</code>, which automatically pulls fresh Google Health data when you ask for your heart rate or steps).
+      </p>
+      <div class="copy-row" style="margin-bottom:8px;">
+        <span style="font-size:12.5px; font-weight:700;">Your Private HTTPS MCP Endpoint</span>
+        <button class="copy-btn" data-copy="${safeEndpoint}">Copy URL</button>
+      </div>
+      <pre>${safeEndpoint}</pre>
+
+      <div class="agent-grid">
+        <div class="agent-card">
+          <h4>Grok Bot (Voice &amp; Chat) <span class="badge active">Capability URL</span></h4>
+          <p>Open Grok → <strong>Connect Apps → Add Custom MCP</strong> and paste <code>${safeEndpoint}/&lt;YOUR_TOKEN&gt;</code>. No extra headers needed.</p>
+        </div>
+        <div class="agent-card">
+          <h4>ChatGPT (Voice &amp; Chat) <span class="badge active">Remote MCP</span></h4>
+          <p>Open ChatGPT → <strong>Settings → Connectors → Add Custom MCP</strong>, enter <code>${safeEndpoint}</code> with header <code>Authorization: Bearer &lt;YOUR_TOKEN&gt;</code>.</p>
+        </div>
+        <div class="agent-card">
+          <h4>Claude (Desktop / Code / Mobile) <span class="badge active">Remote or Local</span></h4>
+          <p>Connect remotely via Custom Connector (Bearer auth) for mobile voice, or use the local server already configured on your Mac.</p>
+        </div>
+        <div class="agent-card">
+          <h4>Gemini / Antigravity <span class="badge active">MCP Server</span></h4>
+          <p>Already wired on your Mac, or connect remotely to <code>${safeEndpoint}</code> with Bearer auth.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="view-tutorial" class="hidden">
+    <div class="panel">
+      <h3>How ChartBridge Works (Plain English)</h3>
+      <p style="color:var(--muted); font-size:14px; margin:0;">
+        ChartBridge is your private bridge between your <strong>Pixel Watch / Google Health</strong> data, your <strong>Epic MyChart / LiveWell</strong> medical chart, and the <strong>AI assistants</strong> you already use every day (Gemini, Claude, ChatGPT, and Grok). Everything stays encrypted on your own machine or private server—never sold, never shared, and strictly read-only.
+      </p>
+
+      <div class="step-list">
+        <div class="step-card">
+          <div class="step-num">1</div>
+          <h4>Refresh Live Vitals Anytime</h4>
+          <p>Instead of wasting API calls polling in the background 24/7, ChartBridge pulls fresh Heart Rate &amp; Steps automatically when you open this page (if older than 45 seconds) or whenever you click <strong>Refresh Live</strong>.</p>
+        </div>
+        <div class="step-card">
+          <div class="step-num">2</div>
+          <h4>Connect Your Favorite AI</h4>
+          <p>Open the <strong>Connect AI Agents</strong> tab to link Gemini, Claude, ChatGPT, or Grok. When you ask an AI for your heart rate or steps, ChartBridge automatically grabs a fresh reading if the cache is over 1 minute old.</p>
+        </div>
+        <div class="step-card">
+          <div class="step-num">3</div>
+          <h4>Ask Plain-English Questions</h4>
+          <p>Speak or type everyday questions—summarize your chart, explain medical terms or prescriptions, spot sleep and heart-rate trends, or draft a smart list of questions before your next doctor visit.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h3>Everything You Can Do With ChartBridge</h3>
+      <div class="feature-grid">
+        <div class="feature-card">
+          <h4>Live Heart Rate &amp; Steps</h4>
+          <p>See your latest Pixel Watch heart rate, today's low/average/peak BPM curve, hourly step bars, and daily Activity Rings—right in your browser or by voice.</p>
+        </div>
+        <div class="feature-card">
+          <h4>All Medical Records in One Place</h4>
+          <p>View your Epic / LiveWell allergies, active medications, conditions, clinical vitals, immunizations, and full visit notes without digging through portals.</p>
+        </div>
+        <div class="feature-card">
+          <h4>Plain-English Explanations</h4>
+          <p>Ask your AI to translate medical jargon, explain why you take each medication, or clarify what a recent visit note means in everyday language.</p>
+        </div>
+        <div class="feature-card">
+          <h4>Doctor Visit Preparation</h4>
+          <p>Use the built-in <code>prepare_doctor_visit</code> prompt to generate a clean one-page summary of your recent vitals, medications, and 5 questions to ask your doctor.</p>
+        </div>
+        <div class="feature-card">
+          <h4>7, 30 &amp; 90-Day Trends</h4>
+          <p>Track resting heart rate, sleep duration, SpO2, weight, calories, active minutes, floors, and workouts over time—both visually here and via AI trend summaries.</p>
+        </div>
+        <div class="feature-card">
+          <h4>100% Private &amp; Read-Only</h4>
+          <p>Your records are sealed with AES-256-GCM encryption and protected by your private access token. AI agents can only read—never edit, delete, or message your doctor.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h3>Use with Gemini (Phone, Tablet &amp; Web) &amp; Google Home</h3>
+      <div class="feature-grid">
+        <div class="feature-card">
+          <h4>Gemini Web &amp; Mobile (Live MCP)</h4>
+          <p>Open <strong>gemini.google.com</strong> &rarr; <strong>Settings</strong> &rarr; <strong>Connected Apps</strong> &rarr; <strong>Custom apps</strong> &rarr; <strong>Add a custom app</strong>, and paste your private MCP URL (shown above). Once linked on the web, it works across both Gemini Web and the Gemini mobile app&mdash;just type or say <strong>@ChartBridge how did I sleep last night?</strong> with zero health data copied to Google&#39;s cloud.</p>
+        </div>
+        <div class="feature-card">
+          <h4>Google Home Speakers &amp; Nest Hub</h4>
+          <p>Because Google Home speakers do not yet support Custom MCP apps, ChartBridge includes an optional, strictly private <strong>Daily Health Brief</strong> Google Calendar event (wearable sleep/vitals summary only, zero clinical records, free/silent/non-shared). When enabled, say <strong>&ldquo;Hey Google, what&#39;s on my calendar today?&rdquo;</strong> from any Nest Hub or Google Home speaker.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h3>Try Asking Your AI Assistant These Questions</h3>
+      <p style="color:var(--muted); font-size:13px; margin:0 0 8px;">Once connected, just speak or type any of these in Gemini, Claude, ChatGPT, or Grok:</p>
+      <div class="prompt-chips">
+        <span class="prompt-chip">"What is my heart rate right now?"</span>
+        <span class="prompt-chip">"How many steps have I taken today?"</span>
+        <span class="prompt-chip">"Summarize my medical chart in plain English."</span>
+        <span class="prompt-chip">"Explain my active medications and what each one is for."</span>
+        <span class="prompt-chip">"How has my sleep and resting heart rate looked over the last 30 days?"</span>
+        <span class="prompt-chip">"Help me prepare 5 questions for my next doctor's appointment."</span>
+      </div>
+    </div>
+  </section>
+
+  <div class="banner" style="margin-top:26px;">
+    <strong>Private &amp; Read-Only:</strong> Encrypted at rest with AES-256-GCM. ChartBridge is not a medical device—always verify clinical decisions with a licensed healthcare professional.
+  </div>
+</div>
+
+<dialog class="detail-dialog" id="detail-modal" aria-labelledby="detail-modal-title">
+  <div class="modal-head">
+    <div>
+      <h3 id="detail-modal-title">Metric Details</h3>
+      <div class="card-date" id="detail-modal-sub">Loading granular readings...</div>
+    </div>
+    <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+      <div class="range-group" id="detail-range-group">
+        <button type="button" class="range-btn" data-dhours="2">2h</button>
+        <button type="button" class="range-btn" data-dhours="6">6h</button>
+        <button type="button" class="range-btn active" data-dhours="24">24h</button>
+        <button type="button" class="range-btn" data-dhours="168">7d</button>
+        <button type="button" class="range-btn" data-dhours="720">30d</button>
+      </div>
+      <button type="button" id="detail-modal-close">Close</button>
+    </div>
+  </div>
+  <div class="modal-body" id="detail-modal-body"><div class="empty">Loading...</div></div>
+</dialog>
+
+<script>
+(function () {
+  let currentDays = 30;
+  let currentProfile = "default";
+  let profilesList = [];
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+  const numFmt1 = typeof Intl !== "undefined" ? new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }) : null;
+  const intFmt = typeof Intl !== "undefined" ? new Intl.NumberFormat() : null;
+  const shortTimeFmt = typeof Intl !== "undefined" ? new Intl.DateTimeFormat([], { hour: "numeric", minute: "2-digit" }) : null;
+  const detailTimeFmt = typeof Intl !== "undefined" ? new Intl.DateTimeFormat([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : null;
+
+  function safeStorageGet(key) {
+    try { return localStorage.getItem(key); } catch { return null; }
+  }
+  function safeStorageSet(key, val) {
+    try { localStorage.setItem(key, val); } catch {}
+  }
+  function syncProfileUrl(profileId) {
+    try {
+      const u = new URL(location.href);
+      if (profileId && profileId !== "default") u.searchParams.set("profile", profileId);
+      else u.searchParams.delete("profile");
+      history.replaceState(null, "", u.pathname + u.search + u.hash);
+    } catch {}
+  }
+
+  function profileQs(prefix) {
+    return currentProfile && currentProfile !== "default"
+      ? prefix + "profile=" + encodeURIComponent(currentProfile)
+      : "";
+  }
+
+  function updateDisconnectedBanner() {
+    const banner = document.getElementById("profile-disconnected-banner");
+    if (!banner) return;
+    const active = profilesList.find((p) => p.id === currentProfile);
+    if (active && !active.isDefault && !active.connected.googleHealth) {
+      banner.innerHTML =
+        "<strong>" + esc(active.label) + " profile is ready — Google Health not connected yet.</strong> " +
+        "Sign in and approve read-only Google Health access for this profile (<code>chartbridge-mcp auth google --profile " +
+        esc(active.id) + "</code>) to start viewing " + esc(active.label) + "'s vitals here.";
+      banner.classList.remove("hidden");
+    } else {
+      banner.classList.add("hidden");
+    }
+  }
+
+  function renderProfileSwitcher() {
+    const el = document.getElementById("profile-switcher");
+    if (!el) return;
+    if (!profilesList || profilesList.length <= 1) {
+      el.classList.add("hidden");
+      return;
+    }
+    el.classList.remove("hidden");
+    el.innerHTML = profilesList.map((p) =>
+      '<button type="button" class="profile-btn' + (p.id === currentProfile ? " active" : "") + '" data-profile-id="' + esc(p.id) + '">' +
+        esc(p.label) +
+      '</button>'
+    ).join("");
+    el.querySelectorAll(".profile-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const next = btn.dataset.profileId || "default";
+        if (next === currentProfile) return;
+        currentProfile = next;
+        safeStorageSet("cb_profile", currentProfile);
+        syncProfileUrl(currentProfile);
+        renderProfileSwitcher();
+        updateDisconnectedBanner();
+        const searchEl = document.getElementById("search-input");
+        if (searchEl) searchEl.value = "";
+        const searchOut = document.getElementById("search-results");
+        if (searchOut) searchOut.innerHTML = "Type at least 2 characters to search your encrypted health cache.";
+        Promise.all([loadLive("fresh"), loadOverview(), loadRecords()]);
+      });
+    });
+  }
+
+  async function loadProfiles() {
+    try {
+      const urlProfile = new URLSearchParams(location.search).get("profile");
+      const savedProfile = safeStorageGet("cb_profile");
+      const desired = (urlProfile || savedProfile || "default").trim().toLowerCase();
+      const res = await fetch("/api/profiles", { cache: "no-store" });
+      if (res.ok) {
+        const data = await res.json();
+        profilesList = Array.isArray(data.profiles) ? data.profiles : [];
+        if (profilesList.some((p) => p.id === desired)) {
+          currentProfile = desired;
+        } else {
+          currentProfile = "default";
+        }
+        safeStorageSet("cb_profile", currentProfile);
+        syncProfileUrl(currentProfile);
+        renderProfileSwitcher();
+        updateDisconnectedBanner();
+      }
+    } catch {}
+  }
+
+  /* Theme toggle (Warm Linen Light default / Warm Charcoal Dark) */
+  const themeBtn = document.getElementById("btn-theme");
+  function applyTheme(t) {
+    if (t === "dark") {
+      document.documentElement.setAttribute("data-theme", "dark");
+      themeBtn.textContent = "Light Mode";
+    } else {
+      document.documentElement.removeAttribute("data-theme");
+      themeBtn.textContent = "Dark Mode";
+    }
+    safeStorageSet("cb_theme", t);
+  }
+  applyTheme(safeStorageGet("cb_theme") || "light");
+  themeBtn.addEventListener("click", () => {
+    const isDark = document.documentElement.getAttribute("data-theme") === "dark";
+    applyTheme(isDark ? "light" : "dark");
+  });
+
+  const logoutBtn = document.getElementById("btn-logout");
+  if (logoutBtn) {
+    logoutBtn.addEventListener("click", async () => {
+      logoutBtn.disabled = true;
+      try {
+        await fetch("/api/logout", { method: "POST" });
+      } finally {
+        location.href = "/";
+      }
+    });
+  }
+
+  const COLOR_BY_TYPE = {
+    "heart-rate": "#d94848",
+    "resting-heart-rate": "#c93b3b",
+    "spo2": "#0f766e",
+    "steps": "#1f7a5c",
+    "distance": "#2e9b74",
+    "active-minutes": "#4d7c0f",
+    "floors": "#65a30d",
+    "calories": "#d97706",
+    "sleep": "#7c5cbf",
+    "weight": "#8c6239",
+    "body-fat": "#a16207",
+    "exercise": "#15803d",
+    "heart-rate-zone": "#ea580c",
+    "hrv": "#9333ea",
+    "respiratory-rate": "#0f766e",
+  };
+
+  function fmtNum(v, unit) {
+    if (v === undefined || v === null) return "—";
+    if (unit === "min" && v >= 90) {
+      const h = Math.floor(v / 60);
+      const m = Math.round(v % 60);
+      return h + "h " + m + "m";
+    }
+    const n = Number(v);
+    return numFmt1 ? numFmt1.format(n) : String(Math.round(n * 10) / 10);
+  }
+  function fmtInt(v) {
+    const n = Number(v || 0);
+    return intFmt ? intFmt.format(n) : String(Math.round(n));
+  }
+
+  function timeAgo(iso) {
+    if (!iso) return "no readings yet";
+    const diffSec = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 1000));
+    if (diffSec < 60) return diffSec + "s ago";
+    const m = Math.round(diffSec / 60);
+    if (m < 60) return m + " min ago";
+    const h = Math.round(m / 60);
+    if (h < 24) return h + "h ago";
+    return new Date(iso).toLocaleDateString();
+  }
+
+  function activityRingsSvg(steps, activeMin, cals) {
+    const rings = [
+      { pct: Math.min(1, (steps || 0) / 10000), r: 34, color: "#1f7a5c" },
+      { pct: Math.min(1, (activeMin || 0) / 30), r: 25, color: "#65a30d" },
+      { pct: Math.min(1, (cals || 0) / 2200), r: 16, color: "#d97706" },
+    ];
+    const parts = rings.map((rg) => {
+      const c = 2 * Math.PI * rg.r;
+      const off = c * (1 - Math.max(0.02, rg.pct));
+      return '<circle cx="44" cy="44" r="' + rg.r + '" fill="none" stroke="var(--ring-track)" stroke-width="6"></circle>' +
+        '<circle cx="44" cy="44" r="' + rg.r + '" fill="none" stroke="' + rg.color + '" stroke-width="6" stroke-linecap="round" stroke-dasharray="' + c.toFixed(1) + '" stroke-dashoffset="' + off.toFixed(1) + '" transform="rotate(-90 44 44)"></circle>';
+    }).join("");
+    return '<svg width="88" height="88" viewBox="0 0 88 88" style="flex-shrink:0;">' + parts + '</svg>';
+  }
+
+  function hrAreaSvg(points) {
+    if (!points || points.length === 0) return '<div class="empty" style="padding:14px 0 0;">No intraday heart rate points recorded yet today.</div>';
+    const vals = points.map((p) => p.value);
+    const min = Math.min(...vals);
+    const max = Math.max(...vals);
+    const span = Math.max(max - min, 12);
+    const w = 360, h = 82, pad = 6;
+    const coords = vals.map((v, i) => {
+      const x = pad + (vals.length === 1 ? (w - pad * 2) / 2 : (i / (vals.length - 1)) * (w - pad * 2));
+      const y = h - pad - ((v - min) / span) * (h - pad * 2);
+      return [x, y];
+    });
+    const linePts = coords.map((c) => c[0].toFixed(1) + "," + c[1].toFixed(1)).join(" ");
+    const first = coords[0], last = coords[coords.length - 1];
+    const areaPts = first[0].toFixed(1) + "," + (h - pad) + " " + linePts + " " + last[0].toFixed(1) + "," + (h - pad);
+    return '<svg class="live-chart" viewBox="0 0 ' + w + ' ' + h + '" preserveAspectRatio="none">' +
+      '<defs><linearGradient id="hrGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#d94848" stop-opacity="0.30"/><stop offset="100%" stop-color="#d94848" stop-opacity="0.02"/></linearGradient></defs>' +
+      '<polygon points="' + areaPts + '" fill="url(#hrGrad)"></polygon>' +
+      '<polyline fill="none" stroke="#d94848" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" points="' + linePts + '"></polyline>' +
+      '<circle cx="' + last[0].toFixed(1) + '" cy="' + last[1].toFixed(1) + '" r="4" fill="#ffffff" stroke="#d94848" stroke-width="2.5"></circle>' +
+      '</svg>';
+  }
+
+  function hourlyStepsSvg(hourly) {
+    if (!hourly || hourly.length === 0) return "";
+    const max = Math.max(...hourly.map((h) => h.steps), 100);
+    const w = 360, h = 82, pad = 4;
+    const stepW = (w - pad * 2) / 24;
+    const bars = hourly.map((item, i) => {
+      const bh = item.steps > 0 ? Math.max(4, (item.steps / max) * (h - pad * 2)) : 3;
+      const x = pad + i * stepW + 1.5;
+      const y = h - pad - bh;
+      const fill = item.steps > 0 ? "#1f7a5c" : "var(--ring-track)";
+      return '<rect x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + Math.max(3, stepW - 3).toFixed(1) + '" height="' + bh.toFixed(1) + '" rx="3" fill="' + fill + '" opacity="' + (item.steps > 0 ? "0.9" : "0.7") + '"><title>' + item.hour + ':00 — ' + item.steps + ' steps</title></rect>';
+    }).join("");
+    return '<svg class="live-chart" viewBox="0 0 ' + w + ' ' + h + '" preserveAspectRatio="none">' + bars + '</svg>';
+  }
+
+  function sparkSvg(daily, isBar, color) {
+    if (!daily || daily.length === 0) return "";
+    const vals = daily.map((d) => d.value);
+    const max = Math.max(...vals, 1);
+    const min = isBar ? 0 : Math.min(...vals);
+    const span = Math.max(max - min, 1);
+    const w = 240, h = 48, pad = 4;
+    if (isBar || vals.length === 1) {
+      const bw = Math.max(3, (w - pad * 2) / vals.length - 2);
+      const rects = vals.map((v, i) => {
+        const bh = vals.length === 1 ? (h - pad * 2) * 0.65 : Math.max(3, ((v - min) / span) * (h - pad * 2));
+        const x = pad + i * ((w - pad * 2) / vals.length);
+        const y = h - pad - bh;
+        return '<rect x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + bh.toFixed(1) + '" rx="2.5" fill="' + color + '" opacity="0.85"><title>' + daily[i].date + ': ' + v + '</title></rect>';
+      }).join("");
+      return '<svg class="spark" viewBox="0 0 ' + w + ' ' + h + '" preserveAspectRatio="none">' + rects + "</svg>";
+    }
+    const coords = vals.map((v, i) => {
+      const x = pad + (i / (vals.length - 1)) * (w - pad * 2);
+      const y = h - pad - ((v - min) / span) * (h - pad * 2);
+      return [x, y];
+    });
+    const pts = coords.map((c) => c[0].toFixed(1) + "," + c[1].toFixed(1)).join(" ");
+    const first = coords[0], last = coords[coords.length - 1];
+    const area = first[0].toFixed(1) + "," + (h - pad) + " " + pts + " " + last[0].toFixed(1) + "," + (h - pad);
+    return '<svg class="spark" viewBox="0 0 ' + w + ' ' + h + '" preserveAspectRatio="none">' +
+      '<polygon points="' + area + '" fill="' + color + '" opacity="0.14"></polygon>' +
+      '<polyline fill="none" stroke="' + color + '" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" points="' + pts + '"></polyline></svg>';
+  }
+
+  function updatePills(syncStates) {
+    const bySource = {};
+    for (const s of syncStates || []) bySource[s.source] = s;
+    const setPill = (id, label, state) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      if (state) {
+        el.innerHTML = '<span class="dot ok"></span>' + esc(label) + ": " + esc(timeAgo(state.lastSyncAt));
+      } else {
+        el.innerHTML = '<span class="dot"></span>' + esc(label) + ": not synced";
+      }
+    };
+    setPill("pill-google", "Google Health", bySource["google-health"]);
+    setPill("pill-epic", "Epic / LiveWell", bySource["epic-fhir"]);
+  }
+
+  async function loadLive(mode) {
+    const tz = new Date().getTimezoneOffset();
+    const qs = (mode === "force" ? "&force=1" : mode === "fresh" ? "&fresh=1" : "") + profileQs("&");
+    const res = await fetch("/api/live?tzOffsetMinutes=" + encodeURIComponent(tz) + qs, { cache: "no-store" });
+    if (!res.ok) return;
+    const d = await res.json();
+
+    const hrEl = document.getElementById("live-hr");
+    const hrSub = document.getElementById("live-hr-sub");
+    const hrPills = document.getElementById("live-hr-pills");
+    if (d.latestHeartRate) {
+      hrEl.innerHTML = esc(d.latestHeartRate.value) + '<span>bpm</span>';
+      const hrDate = new Date(d.latestHeartRate.timestamp);
+      const hrClock = !Number.isNaN(hrDate.getTime())
+        ? (shortTimeFmt ? shortTimeFmt.format(hrDate) : hrDate.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }))
+        : d.latestHeartRate.timestamp;
+      hrSub.textContent = "Recorded " + timeAgo(d.latestHeartRate.timestamp) + " (" + hrClock + ")";
+    } else {
+      hrEl.innerHTML = '—<span>bpm</span>';
+      hrSub.textContent = "No heart rate readings cached yet.";
+    }
+    if (d.todayHeartRate && d.todayHeartRate.count > 0) {
+      hrPills.innerHTML =
+        '<span class="stat-pill num">Low ' + d.todayHeartRate.min + '</span>' +
+        '<span class="stat-pill num">Avg ' + d.todayHeartRate.avg + '</span>' +
+        '<span class="stat-pill num">Peak ' + d.todayHeartRate.max + '</span>' +
+        '<span class="stat-pill num">' + d.todayHeartRate.count + ' readings</span>';
+    } else {
+      hrPills.innerHTML = '<span class="stat-pill">Waiting for watch sync today</span>';
+    }
+    document.getElementById("live-hr-chart").innerHTML = hrAreaSvg(d.todayHeartRate ? d.todayHeartRate.points : []);
+
+    const stepsTotal = d.todaySteps ? d.todaySteps.total : 0;
+    const stepsGoal = d.todaySteps ? d.todaySteps.goal : 10000;
+    document.getElementById("live-steps").innerHTML = esc(fmtInt(stepsTotal)) + '<span>steps</span>';
+    document.getElementById("live-steps-sub").textContent = Math.round((stepsTotal / Math.max(stepsGoal, 1)) * 100) + "% of " + fmtInt(stepsGoal) + " goal · " + d.today;
+    document.getElementById("live-steps-ring").innerHTML = activityRingsSvg(stepsTotal, d.todayActiveMinutes, d.todayCalories);
+    document.getElementById("live-ring-legend").innerHTML =
+      '<span><span class="ring-dot" style="background:#1f7a5c"></span>Steps ' + Math.round((stepsTotal / 10000) * 100) + '%</span>' +
+      '<span><span class="ring-dot" style="background:#65a30d"></span>Active ' + (d.todayActiveMinutes ?? 0) + 'm / 30m</span>' +
+      '<span><span class="ring-dot" style="background:#d97706"></span>Calories ' + (d.todayCalories ?? 0) + ' kcal</span>';
+    document.getElementById("live-steps-chart").innerHTML = hourlyStepsSvg(d.todaySteps ? d.todaySteps.hourly : []);
+
+    const minis = [
+      { type: "active-minutes", label: "Active Min", val: d.todayActiveMinutes, unit: "min", color: "#4d7c0f" },
+      { type: "calories", label: "Calories", val: d.todayCalories, unit: "kcal", color: "#d97706" },
+      { type: "floors", label: "Floors", val: d.todayFloors, unit: "floors", color: "#65a30d" },
+      { type: "resting-heart-rate", label: "Resting HR", val: d.latestRestingHr ? d.latestRestingHr.value : null, unit: "bpm", color: "#d94848" },
+      { type: "spo2", label: "Blood Oxygen", val: d.latestSpo2 ? d.latestSpo2.value : null, unit: "%", color: "#0f766e" },
+      {
+        type: "sleep",
+        label: "Last Sleep",
+        val: d.latestSleep ? d.latestSleep.value : null,
+        unit: "min",
+        color: "#7c5cbf",
+        sub: d.latestSleep && typeof d.latestSleep.efficiencyPercent === "number"
+          ? d.latestSleep.efficiencyPercent + "% efficiency" +
+            (typeof d.latestSleep.fullAwakeningsCount === "number" ? " · " + d.latestSleep.fullAwakeningsCount + "x awake" : "")
+          : "",
+      },
+    ];
+    document.getElementById("live-mini-row").innerHTML = minis.map((m) => {
+      const txt = m.val === null || m.val === undefined ? "—" : fmtNum(m.val, m.unit);
+      const u = m.unit === "min" && m.val >= 90 ? "" : m.unit;
+      const subHtml = m.sub ? '<div style="font-size:11px;color:var(--muted);margin-top:4px">' + esc(m.sub) + '</div>' : "";
+      return '<div class="mini-card clickable" data-detail-type="' + esc(m.type) + '" data-detail-title="' + esc(m.label) + '"><div class="mini-head"><span class="mini-label">' + esc(m.label) + '</span><span style="width:8px;height:8px;border-radius:50%;background:' + m.color + '"></span></div>' +
+        '<div class="mini-val num">' + esc(txt) + '<span>' + esc(u) + '</span></div>' + subHtml + '</div>';
+    }).join("");
+
+    const upd = document.getElementById("live-updated");
+    if (upd) upd.textContent = d.lastSyncAt ? "Synced " + timeAgo(d.lastSyncAt) + " · Tap Refresh Live anytime" : "Not synced yet";
+  }
+
+  async function loadOverview() {
+    const res = await fetch("/api/overview?days=" + currentDays + profileQs("&"), { cache: "no-store" });
+    if (!res.ok) return;
+    const data = await res.json();
+    const grid = document.getElementById("google-grid");
+    const empty = document.getElementById("google-empty");
+    if (!data.metrics || data.metrics.length === 0) {
+      grid.innerHTML = "";
+      empty.classList.remove("hidden");
+      return;
+    }
+    empty.classList.add("hidden");
+    grid.innerHTML = data.metrics.map((m) => {
+      const isBar = m.aggregation === "daily-sum";
+      const color = COLOR_BY_TYPE[m.type] || "#1f7a5c";
+      const valText = fmtNum(m.latestValue, m.unit);
+      const unitLabel = m.unit === "min" && m.latestValue >= 90 ? "" : m.unit;
+      return '<div class="card clickable" data-detail-type="' + esc(m.type) + '" data-detail-title="' + esc(m.label) + '">' +
+        '<div class="card-head"><span class="card-title"><span style="width:7px;height:7px;border-radius:50%;background:' + color + '"></span>' + esc(m.label) + '</span><span class="inspect-hint">Details →</span></div>' +
+        '<div class="card-val num">' + esc(valText) + '<span>' + esc(unitLabel) + '</span></div>' +
+        '<div class="card-stats num"><span>Avg ' + esc(fmtNum(m.average, m.unit)) + '</span><span>Min ' + esc(fmtNum(m.min, m.unit)) + '</span><span>Max ' + esc(fmtNum(m.max, m.unit)) + '</span></div>' +
+        sparkSvg(m.daily, isBar, color) +
+      '</div>';
+    }).join("");
+  }
+
+  async function loadRecords() {
+    const res = await fetch("/api/records" + profileQs("?"), { cache: "no-store" });
+    if (!res.ok) return;
+    const data = await res.json();
+    updatePills(data.syncStates);
+    renderChart(data.records);
+  }
+
+  function renderChart(r) {
+    const ab = document.getElementById("allergy-banner");
+    if (r.allergies && r.allergies.length > 0) {
+      ab.classList.remove("hidden");
+      ab.innerHTML = "<strong>Allergies:</strong> " + r.allergies.map((a) => esc(a.substance) + (a.criticality ? " (" + esc(a.criticality) + ")" : "")).join(" · ");
+    } else {
+      ab.classList.add("hidden");
+    }
+
+    const demo = document.getElementById("patient-demographics");
+    if (r.patient) {
+      demo.innerHTML = "<strong>" + esc(r.patient.name || "Patient") + "</strong>" +
+        (r.patient.birthDate ? " · DOB: " + esc(r.patient.birthDate) : "") +
+        (r.patient.gender ? " · " + esc(r.patient.gender) : "");
+    } else {
+      demo.textContent = "No Epic / LiveWell patient record cached yet.";
+    }
+
+    const medsEl = document.getElementById("meds-wrap");
+    if (!r.medications || r.medications.length === 0) {
+      medsEl.innerHTML = '<div class="empty">No medications cached.</div>';
+    } else {
+      medsEl.innerHTML = "<table><thead><tr><th>Medication</th><th>Dose / Frequency</th><th>Status</th><th>Prescriber</th></tr></thead><tbody>" +
+        r.medications.map((m) => "<tr><td><strong>" + esc(m.name) + "</strong></td><td>" + esc([m.dose, m.frequency].filter(Boolean).join(" · ") || "—") + '</td><td><span class="badge ' + (m.status === "active" ? "active" : "") + '">' + esc(m.status) + "</span></td><td>" + esc(m.prescriber || "—") + "</td></tr>").join("") +
+        "</tbody></table>";
+    }
+
+    const condsEl = document.getElementById("conds-wrap");
+    if (!r.conditions || r.conditions.length === 0) {
+      condsEl.innerHTML = '<div class="empty">No conditions cached.</div>';
+    } else {
+      condsEl.innerHTML = "<table><thead><tr><th>Condition</th><th>Status</th><th>Onset</th></tr></thead><tbody>" +
+        r.conditions.map((c) => "<tr><td><strong>" + esc(c.display) + '</strong></td><td><span class="badge ' + (c.clinicalStatus === "active" ? "active" : "") + '">' + esc(c.clinicalStatus || "—") + "</span></td><td>" + esc(c.onsetDate || c.recordedDate || "—") + "</td></tr>").join("") +
+        "</tbody></table>";
+    }
+
+    const epicVitals = (r.vitals || []).filter((v) => v.attribution && v.attribution.source === "epic-fhir").slice(0, 40);
+    const evEl = document.getElementById("epic-vitals-wrap");
+    if (epicVitals.length === 0) {
+      evEl.innerHTML = '<div class="empty">No Epic clinical vitals cached.</div>';
+    } else {
+      evEl.innerHTML = "<table><thead><tr><th>Vital / Observation</th><th>Value</th><th>Date</th></tr></thead><tbody>" +
+        epicVitals.map((v) => {
+          const val = v.components && v.components.length ? v.components.map((c) => c.label + ": " + c.value + " " + (c.unit || "")).join(" / ") : (v.value ?? "—") + " " + (v.unit || "");
+          return "<tr><td>" + esc(v.label) + "</td><td><strong>" + esc(val.trim()) + "</strong></td><td>" + esc((v.effectiveDate || "").slice(0, 10)) + "</td></tr>";
+        }).join("") +
+        "</tbody></table>";
+    }
+
+    const immEl = document.getElementById("imm-wrap");
+    if (!r.immunizations || r.immunizations.length === 0) {
+      immEl.innerHTML = '<div class="empty">No immunizations cached.</div>';
+    } else {
+      immEl.innerHTML = "<table><thead><tr><th>Vaccine</th><th>Date</th><th>Status</th></tr></thead><tbody>" +
+        r.immunizations.map((i) => "<tr><td>" + esc(i.vaccine) + "</td><td>" + esc(i.occurrenceDate || "—") + "</td><td>" + esc(i.status) + "</td></tr>").join("") +
+        "</tbody></table>";
+    }
+
+    const notesEl = document.getElementById("notes-wrap");
+    if (!r.notes || r.notes.length === 0) {
+      notesEl.innerHTML = '<div class="empty">No visit notes cached.</div>';
+    } else {
+      notesEl.innerHTML = r.notes.map((n) =>
+        '<div class="note-box"><div><strong>' + esc(n.title) + "</strong> · " + esc((n.date || "").slice(0, 10)) +
+        (n.authors && n.authors.length ? " · " + esc(n.authors.join(", ")) : "") + "</div>" +
+        (n.text ? '<div class="note-text">' + esc(n.text) + "</div>" : '<div class="empty">No inline text available.</div>') +
+        "</div>"
+      ).join("");
+    }
+  }
+
+  document.querySelectorAll(".tab").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll(".tab").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      const target = btn.dataset.tab;
+      ["google", "chart", "search", "agents", "tutorial"].forEach((t) => {
+        document.getElementById("view-" + t).classList.toggle("hidden", t !== target);
+      });
+    });
+  });
+
+  document.querySelectorAll("#overview-range-group .range-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll("#overview-range-group .range-btn").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      const nextDays = Number(btn.dataset.days);
+      if (Number.isFinite(nextDays) && nextDays > 0) {
+        currentDays = nextDays;
+        loadOverview();
+      }
+    });
+  });
+
+  document.querySelectorAll(".copy-btn").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const txt = btn.dataset.copy || "";
+      try {
+        await navigator.clipboard.writeText(txt);
+        const orig = btn.textContent;
+        btn.textContent = "Copied!";
+        setTimeout(() => { btn.textContent = orig; }, 1600);
+      } catch {
+        btn.textContent = "Select & Copy";
+      }
+    });
+  });
+
+  const searchInput = document.getElementById("search-input");
+  let searchTimer = null;
+  searchInput.addEventListener("input", () => {
+    clearTimeout(searchTimer);
+    const q = searchInput.value.trim();
+    const out = document.getElementById("search-results");
+    if (q.length < 2) {
+      out.innerHTML = "Type at least 2 characters to search your encrypted health cache.";
+      return;
+    }
+    searchTimer = setTimeout(async () => {
+      const res = await fetch("/api/search?q=" + encodeURIComponent(q) + profileQs("&"), { cache: "no-store" });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (!data.items || data.items.length === 0) {
+        out.innerHTML = "No matches found.";
+        return;
+      }
+      out.innerHTML = "<table><thead><tr><th>Category</th><th>Match</th><th>Snippet</th></tr></thead><tbody>" +
+        data.items.map((h) => '<tr><td><span class="badge">' + esc(h.category) + "</span></td><td><strong>" + esc(h.title) + "</strong></td><td>" + esc(h.snippet) + "</td></tr>").join("") +
+        "</tbody></table>";
+    }, 180);
+  });
+
+  const liveSyncBtn = document.getElementById("btn-live-sync");
+  liveSyncBtn.addEventListener("click", async () => {
+    const status = document.getElementById("sync-status");
+    liveSyncBtn.disabled = true;
+    status.textContent = "Pulling fresh watch data...";
+    try {
+      await loadLive("force");
+      await Promise.all([loadOverview(), loadRecords()]);
+      status.textContent = "Updated!";
+      setTimeout(() => { status.textContent = ""; }, 3000);
+    } catch {
+      status.textContent = "Refresh failed";
+    } finally {
+      liveSyncBtn.disabled = false;
+    }
+  });
+
+  const syncBtn = document.getElementById("btn-sync");
+  syncBtn.addEventListener("click", async () => {
+    const status = document.getElementById("sync-status");
+    syncBtn.disabled = true;
+    status.textContent = "Full sync...";
+    try {
+      const res = await fetch("/api/sync" + profileQs("?"), { method: "POST", cache: "no-store" });
+      const data = await res.json();
+      if (!res.ok) {
+        status.textContent = data.error || "Sync unavailable";
+      } else {
+        const okCount = (data.summaries || []).filter((s) => s.ok).length;
+        status.textContent = "Synced " + okCount + " source(s).";
+        await Promise.all([loadLive(), loadOverview(), loadRecords()]);
+      }
+    } catch {
+      status.textContent = "Sync failed";
+    } finally {
+      syncBtn.disabled = false;
+    }
+  });
+
+  /* Granular Detail Modal (native top-layer <dialog> — click any Heart Rate, Steps, Sleep, Exercise, or Trend card) */
+  const detailDialog = document.getElementById("detail-modal");
+  const modalTitle = document.getElementById("detail-modal-title");
+  const modalSub = document.getElementById("detail-modal-sub");
+  const modalBody = document.getElementById("detail-modal-body");
+  let activeDetailType = null;
+  let activeDetailHours = 24;
+  let detailReqSeq = 0;
+  let detailAbort = null;
+
+  function fmtTime(iso) {
+    if (!iso) return "—";
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return iso;
+    return detailTimeFmt ? detailTimeFmt.format(d) : d.toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  }
+
+  function renderSleepDetails(items) {
+    if (!items || items.length === 0) return '<div class="empty">No sleep sessions cached in this window. Try switching to 7d or 30d.</div>';
+    const cardsHtml = items.map((s) => {
+      const det = s.details || {};
+      const st = det.stageMinutes || {};
+      const awake = st.awake || 0, rem = st.rem || 0, light = st.light || 0, deep = st.deep || 0, restless = st.restless || 0;
+      const totalStages = awake + rem + light + deep + restless;
+      const pct = (v) => totalStages > 0 ? Math.round((v / totalStages) * 100) : 0;
+      const minutesAsleep = typeof det.minutesAsleep === "number" ? det.minutesAsleep : s.value;
+      const minutesInBed = typeof det.minutesInBed === "number" ? det.minutesInBed : null;
+      const minutesAwake = typeof det.minutesAwake === "number" ? det.minutesAwake : awake;
+      const eff = typeof det.sleepEfficiencyPercent === "number"
+        ? det.sleepEfficiencyPercent
+        : (minutesInBed && minutesInBed > 0 && typeof minutesAsleep === "number"
+          ? Math.max(0, Math.min(100, Math.round((minutesAsleep / minutesInBed) * 100)))
+          : null);
+      const fullAwakenings = typeof det.fullAwakeningsCount === "number"
+        ? det.fullAwakeningsCount
+        : (typeof det.awakeCount === "number" ? det.awakeCount : 0);
+      const shortAwakeningsCount = typeof det.shortAwakeningsCount === "number" ? det.shortAwakeningsCount : null;
+      const shortAwakeningsMin = typeof det.shortAwakeningsMinutes === "number" ? det.shortAwakeningsMinutes : null;
+      const restorativeMin = typeof det.restorativeMinutes === "number"
+        ? det.restorativeMinutes
+        : (deep + rem > 0 ? deep + rem : null);
+      const restorativePct = typeof det.restorativePercent === "number"
+        ? det.restorativePercent
+        : (restorativeMin && minutesAsleep > 0 ? Math.min(100, Math.round((restorativeMin / minutesAsleep) * 100)) : null);
+      const timeToRestorative = typeof det.timeToFirstDeepOrRemMinutes === "number" ? det.timeToFirstDeepOrRemMinutes : null;
+      const awakeEvents = Array.isArray(det.stages)
+        ? det.stages.filter((x) => x.type === "AWAKE").slice(0, 10).map((x) => fmtTime(x.startTime) + " (" + x.minutes + "m)")
+        : [];
+
+      const durationPills = [
+        eff !== null ? '<span class="stat-pill"><strong>Efficiency:</strong> ' + esc(eff) + '%</span>' : "",
+        minutesInBed !== null ? '<span class="stat-pill"><strong>Time in bed:</strong> ' + esc(fmtNum(minutesInBed, "min")) + '</span>' : "",
+        '<span class="stat-pill"><strong>Total awake:</strong> ' + esc(fmtNum(minutesAwake, "min")) + '</span>',
+        typeof det.minutesToFallAsleep === "number" && det.minutesToFallAsleep > 0
+          ? '<span class="stat-pill"><strong>To fall asleep:</strong> ' + esc(det.minutesToFallAsleep) + 'm</span>' : "",
+        typeof det.minutesAfterWakeUp === "number" && det.minutesAfterWakeUp > 0
+          ? '<span class="stat-pill"><strong>After wake up:</strong> ' + esc(det.minutesAfterWakeUp) + 'm</span>' : "",
+      ].filter(Boolean).join("");
+
+      const qualityPills = [
+        restorativeMin !== null
+          ? '<span class="stat-pill"><strong>Deep + REM:</strong> ' + esc(fmtNum(restorativeMin, "min")) + (restorativePct !== null ? ' (' + esc(restorativePct) + '%)' : "") + '</span>'
+          : "",
+        timeToRestorative !== null
+          ? '<span class="stat-pill"><strong>Time to first Deep/REM:</strong> ' + esc(timeToRestorative) + 'm</span>'
+          : "",
+        shortAwakeningsCount !== null
+          ? '<span class="stat-pill"><strong>Short awakenings / Interruptions:</strong> ' + esc(shortAwakeningsCount) + 'x' + (shortAwakeningsMin ? ' (' + esc(shortAwakeningsMin) + 'm)' : "") + '</span>'
+          : "",
+        '<span class="stat-pill"><strong>Full awakenings:</strong> ' + esc(fullAwakenings) + 'x</span>',
+        restless > 0
+          ? '<span class="stat-pill"><strong>Restless:</strong> ' + esc(fmtNum(restless, "min")) + (det.restlessCount ? ' (' + esc(det.restlessCount) + 'x)' : "") + '</span>'
+          : "",
+        typeof det.outOfBedCount === "number" && det.outOfBedCount > 0
+          ? '<span class="stat-pill"><strong>Out of bed:</strong> ' + esc(det.outOfBedCount) + 'x</span>'
+          : "",
+        typeof det.sourceDevice === "string" && det.sourceDevice
+          ? '<span class="stat-pill"><strong>Source:</strong> ' + esc(det.sourceDevice) + '</span>'
+          : "",
+      ].filter(Boolean).join("");
+
+      const barHtml = totalStages > 0
+        ? '<div class="stage-bar">' +
+            '<div style="width:' + pct(deep) + '%;background:#0f766e" title="Deep: ' + deep + 'm"></div>' +
+            '<div style="width:' + pct(light) + '%;background:#1f7a5c" title="Light: ' + light + 'm"></div>' +
+            '<div style="width:' + pct(rem) + '%;background:#7c5cbf" title="REM: ' + rem + 'm"></div>' +
+            (restless > 0 ? '<div style="width:' + pct(restless) + '%;background:#d97706" title="Restless: ' + restless + 'm"></div>' : "") +
+            '<div style="width:' + pct(awake) + '%;background:#d94848" title="Awake: ' + awake + 'm"></div>' +
+          '</div>' +
+          '<div class="session-metrics">' +
+            '<span class="stat-pill">Deep: ' + fmtNum(deep, "min") + ' (' + pct(deep) + '%)</span>' +
+            '<span class="stat-pill">Light: ' + fmtNum(light, "min") + ' (' + pct(light) + '%)</span>' +
+            '<span class="stat-pill">REM: ' + fmtNum(rem, "min") + ' (' + pct(rem) + '%)</span>' +
+            (restless > 0 ? '<span class="stat-pill">Restless: ' + fmtNum(restless, "min") + ' (' + pct(restless) + '%)</span>' : "") +
+            '<span class="stat-pill">Awake: ' + fmtNum(awake, "min") + ' (' + pct(awake) + '%)</span>' +
+          '</div>'
+        : '<div class="empty" style="padding:4px 0 0;">Stage breakdown not included in this sleep log (run Full Sync to refresh).</div>';
+
+      const awakeHtml = awakeEvents.length > 0
+        ? '<div class="awake-list"><strong>Full awake moments (' + fullAwakenings + '):</strong> ' + esc(awakeEvents.join(" · ")) + '</div>'
+        : "";
+      const badgeTxt = fmtNum(s.value, "min") + " asleep" + (eff !== null ? " · " + eff + "% efficiency" : "") + " · " + fullAwakenings + "x awake";
+      return '<div class="session-card">' +
+        '<div class="session-top"><strong>' + esc(fmtTime(det.bedtime || s.effectiveDate)) + ' → ' + esc(fmtTime(det.wakeTime || s.effectiveEnd)) + '</strong>' +
+        '<span class="badge active">' + esc(badgeTxt) + '</span></div>' +
+        '<div class="session-metrics" style="margin-bottom:8px">' + durationPills + '</div>' +
+        barHtml +
+        '<div class="session-metrics" style="margin-top:8px">' + qualityPills + '</div>' +
+        awakeHtml +
+      '</div>';
+    }).join("");
+    const apiNoteHtml = '<div style="margin-top:10px;padding:10px 12px;border-radius:12px;background:var(--surface-2);font-size:12px;color:var(--muted);line-height:1.5">' +
+      '<strong>About Google Health Sleep Score:</strong> Google Health API v4 exposes sleep duration, efficiency, sleep stages, full awakenings, and short awakenings/interruptions shown above. ' +
+      'The Google Health / Fitbit app&#39;s proprietary 0–100 <em>Sleep Score</em> and personal in-range/below-range bands (<em>Time to sound sleep</em>, <em>Sound sleep</em>, <em>Restlessness</em>, <em>Interruptions</em>, <em>Full awakenings</em>) are app-only and are not exposed by the API.' +
+    '</div>';
+    return cardsHtml + apiNoteHtml;
+  }
+
+  function renderExerciseDetails(items) {
+    if (!items || items.length === 0) return '<div class="empty">No workouts cached in this window. Try switching to 7d or 30d.</div>';
+    return items.map((w) => {
+      const det = w.details || {};
+      const pills = [
+        '<span class="stat-pill">Duration: ' + esc(fmtNum(w.value, "min")) + '</span>',
+        det.caloriesKcal !== undefined ? '<span class="stat-pill">Calories: ' + esc(Math.round(det.caloriesKcal)) + ' kcal</span>' : "",
+        det.avgHeartRate !== undefined ? '<span class="stat-pill">Avg HR: ' + esc(Math.round(det.avgHeartRate)) + ' bpm</span>' : "",
+        det.maxHeartRate !== undefined ? '<span class="stat-pill">Max HR: ' + esc(Math.round(det.maxHeartRate)) + ' bpm</span>' : "",
+        det.distanceMeters !== undefined ? '<span class="stat-pill">Distance: ' + esc(fmtNum(det.distanceMeters, "m")) + ' m</span>' : "",
+        det.steps !== undefined ? '<span class="stat-pill">Steps: ' + esc(fmtInt(det.steps)) + '</span>' : "",
+        det.activeZoneMinutes !== undefined ? '<span class="stat-pill">Active Zone: ' + esc(Math.round(det.activeZoneMinutes)) + ' min</span>' : "",
+        typeof det.sourceDevice === "string" && det.sourceDevice ? '<span class="stat-pill"><strong>Source:</strong> ' + esc(det.sourceDevice) + '</span>' : "",
+      ].filter(Boolean).join("");
+      return '<div class="session-card">' +
+        '<div class="session-top"><strong>' + esc(w.label) + '</strong><span class="card-date">' + esc(fmtTime(w.effectiveDate)) + (w.effectiveEnd ? ' → ' + esc(fmtTime(w.effectiveEnd)) : '') + '</span></div>' +
+        '<div class="session-metrics">' + pills + '</div>' +
+      '</div>';
+    }).join("");
+  }
+
+  function renderGenericDetails(data) {
+    const stats = data.stats || {};
+    const summaryHtml = stats.count
+      ? '<div class="stat-pills" style="margin-bottom:14px;">' +
+          '<span class="stat-pill num">Readings: ' + esc(data.totalMatching) + '</span>' +
+          '<span class="stat-pill num">Min: ' + esc(stats.min) + '</span>' +
+          '<span class="stat-pill num">Avg: ' + esc(stats.avg) + '</span>' +
+          '<span class="stat-pill num">Max: ' + esc(stats.max) + '</span>' +
+        '</div>'
+      : "";
+    if (data.buckets && data.buckets.length > 0) {
+      const rows = data.buckets.slice().reverse().slice(0, 60).map((b) =>
+        '<tr><td>' + esc(fmtTime(b.start)) + '</td><td class="num"><strong>' + esc(data.type === "steps" ? b.sum : b.avg) + '</strong></td><td class="num">' + esc(b.min) + ' – ' + esc(b.max) + '</td><td class="num">' + esc(b.count) + '</td></tr>'
+      ).join("");
+      return summaryHtml +
+        '<table><thead><tr><th>Time Window</th><th>' + (data.type === "steps" ? "Total" : "Average") + '</th><th>Range</th><th>Samples</th></tr></thead><tbody>' + rows + '</tbody></table>';
+    }
+    if (!data.items || data.items.length === 0) return '<div class="empty">No readings found in this time window. Try selecting 7d or 30d above.</div>';
+    const rows = data.items.slice(0, 80).map((it) =>
+      '<tr><td>' + esc(fmtTime(it.effectiveDate)) + '</td><td class="num"><strong>' + esc(fmtNum(it.value, it.unit)) + ' ' + esc(it.unit || "") + '</strong></td><td>' + esc(it.label) + '</td></tr>'
+    ).join("");
+    return summaryHtml + '<table><thead><tr><th>Timestamp</th><th>Value</th><th>Metric</th></tr></thead><tbody>' + rows + '</tbody></table>';
+  }
+
+  async function loadDetailData() {
+    if (!activeDetailType) return;
+    const reqId = ++detailReqSeq;
+    if (detailAbort) {
+      try { detailAbort.abort(); } catch {}
+    }
+    detailAbort = typeof AbortController !== "undefined" ? new AbortController() : null;
+    modalBody.scrollTop = 0;
+    modalBody.innerHTML = '<div class="empty">Loading granular readings...</div>';
+    const bucket = activeDetailType === "heart-rate" || activeDetailType === "steps"
+      ? (activeDetailHours <= 2 ? 5 : activeDetailHours <= 24 ? 15 : activeDetailHours <= 168 ? 60 : 1440)
+      : undefined;
+    const qs = "type=" + encodeURIComponent(activeDetailType) + "&hours=" + activeDetailHours + (bucket ? "&bucketMinutes=" + bucket : "") + profileQs("&");
+    let res;
+    try {
+      res = await fetch("/api/detail?" + qs, {
+        cache: "no-store",
+        signal: detailAbort ? detailAbort.signal : undefined,
+      });
+    } catch (err) {
+      if (err && err.name === "AbortError") return;
+      if (reqId === detailReqSeq) modalBody.innerHTML = '<div class="empty">Could not load detailed readings.</div>';
+      return;
+    }
+    if (reqId !== detailReqSeq) return;
+    if (!res.ok) {
+      modalBody.innerHTML = '<div class="empty">Could not load detailed readings.</div>';
+      return;
+    }
+    const data = await res.json();
+    if (reqId !== detailReqSeq) return;
+    modalSub.textContent = (data.totalMatching || 0) + " cached reading(s) in the last " + (activeDetailHours >= 48 ? Math.round(activeDetailHours / 24) + " days" : activeDetailHours + " hours");
+    if (activeDetailType === "sleep") modalBody.innerHTML = renderSleepDetails(data.items);
+    else if (activeDetailType === "exercise") modalBody.innerHTML = renderExerciseDetails(data.items);
+    else modalBody.innerHTML = renderGenericDetails(data);
+    modalBody.scrollTop = 0;
+  }
+
+  function closeDetailModal() {
+    if (detailAbort) {
+      try { detailAbort.abort(); } catch {}
+      detailAbort = null;
+    }
+    if (detailDialog && detailDialog.open) detailDialog.close();
+  }
+
+  function openDetailModal(type, title) {
+    activeDetailType = type;
+    activeDetailHours = (type === "sleep" || type === "exercise" || type === "resting-heart-rate" || type === "respiratory-rate") ? 168 : 24;
+    modalTitle.textContent = title || type;
+    document.querySelectorAll("#detail-range-group .range-btn").forEach((b) => {
+      b.classList.toggle("active", Number(b.dataset.dhours) === activeDetailHours);
+    });
+    if (detailDialog && !detailDialog.open) detailDialog.showModal();
+    void loadDetailData();
+  }
+
+  document.addEventListener("click", (e) => {
+    const target = e.target instanceof Element ? e.target : null;
+    const card = target ? target.closest("[data-detail-type]") : null;
+    if (card) {
+      openDetailModal(card.dataset.detailType, card.dataset.detailTitle);
+    }
+  });
+  document.querySelectorAll("#detail-range-group .range-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll("#detail-range-group .range-btn").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      activeDetailHours = Number(btn.dataset.dhours);
+      void loadDetailData();
+    });
+  });
+  document.getElementById("detail-modal-close").addEventListener("click", closeDetailModal);
+  if (detailDialog) {
+    const isOutsideDialog = (e) => {
+      const r = detailDialog.getBoundingClientRect();
+      return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+    };
+    let pressedOutside = false;
+    detailDialog.addEventListener("pointerdown", (e) => {
+      pressedOutside = isOutsideDialog(e);
+    });
+    detailDialog.addEventListener("pointerup", (e) => {
+      if (pressedOutside && isOutsideDialog(e)) closeDetailModal();
+      pressedOutside = false;
+    });
+  }
+
+  /* On-demand fresh load on open — zero wasteful background polling */
+  loadProfiles().then(() => Promise.all([loadLive("fresh"), loadOverview(), loadRecords()]));
+})();
+</script>
+</body>
+</html>`;
+}
+
+function renderLegalPage(title: string, subtitle: string, bodyHtml: string, active: "privacy" | "terms"): string {
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<link rel="icon" type="image/png" href="/icon.png" />
+<title>${title} — ChartBridge</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; padding: 28px 20px 64px;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif;
+    color: #1c1917; line-height: 1.6;
+    background:
+      radial-gradient(880px circle at 6% 0%, rgba(31, 122, 92, 0.08), transparent 55%),
+      radial-gradient(740px circle at 95% 10%, rgba(217, 72, 72, 0.06), transparent 55%),
+      #f7f4ef;
+  }
+  .wrap { max-width: 760px; margin: 0 auto; }
+  .header {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 14px 18px; border-radius: 18px; margin-bottom: 22px;
+    background: rgba(255, 255, 255, 0.9); border: 1px solid #e6dfd4;
+    box-shadow: 0 8px 28px rgba(28, 25, 23, 0.06);
+  }
+  .brand { display: flex; align-items: center; gap: 12px; text-decoration: none; color: inherit; }
+  .brand-icon { width: 38px; height: 38px; border-radius: 11px; overflow: hidden; border: 1px solid #e6dfd4; flex-shrink: 0; }
+  .brand-icon img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .brand-title { font-size: 16px; font-weight: 700; letter-spacing: -0.02em; }
+  .brand-sub { font-size: 12px; color: #6b645c; }
+  .nav { display: flex; gap: 10px; font-size: 13px; font-weight: 600; }
+  .nav a { color: #6b645c; text-decoration: none; padding: 6px 12px; border-radius: 10px; border: 1px solid transparent; }
+  .nav a:hover { color: #1c1917; background: #f2ede5; }
+  .nav a.active { color: #1f7a5c; background: rgba(31, 122, 92, 0.11); border-color: rgba(31, 122, 92, 0.24); }
+  .card {
+    background: #ffffff; border: 1px solid #e6dfd4; border-radius: 20px;
+    padding: 28px 30px; box-shadow: 0 8px 28px rgba(28, 25, 23, 0.06);
+  }
+  h1 { margin: 0 0 4px; font-size: 26px; font-weight: 700; letter-spacing: -0.02em; }
+  .subtitle { margin: 0 0 22px; font-size: 13.5px; color: #6b645c; }
+  h2 { margin: 22px 0 8px; font-size: 16px; font-weight: 700; color: #1f7a5c; }
+  p, ul { margin: 0 0 12px; font-size: 14.5px; color: #292524; }
+  ul { padding-left: 20px; }
+  li { margin-bottom: 6px; }
+  code { background: #f2ede5; padding: 2px 6px; border-radius: 6px; font-size: 13px; }
+  a { color: #1f7a5c; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="header">
+    <a class="brand" href="/">
+      <div class="brand-icon"><img src="/icon.png" alt="ChartBridge" width="38" height="38" /></div>
+      <div>
+        <div class="brand-title">ChartBridge</div>
+        <div class="brand-sub">By Liquid Monks</div>
+      </div>
+    </a>
+    <nav class="nav">
+      <a href="/privacy"${active === "privacy" ? ' class="active"' : ""}>Privacy Policy</a>
+      <a href="/terms"${active === "terms" ? ' class="active"' : ""}>Terms of Use</a>
+      <a href="/">Dashboard</a>
+    </nav>
+  </div>
+  <main class="card">
+    <h1>${title}</h1>
+    <p class="subtitle">${subtitle}</p>
+    ${bodyHtml}
+  </main>
+</div>
+</body>
+</html>`;
+}
+
+export function renderPrivacyHtml(): string {
+  return renderLegalPage(
+    "Privacy Policy",
+    "Last updated: December 27, 2026 · ChartBridge MCP by Liquid Monks",
+    `
+    <h2>1. Local-First &amp; Private-Instance Architecture</h2>
+    <p>ChartBridge MCP is a personal, read-only health data bridge operated on your own machine or private server. Liquid Monks does not operate a multi-tenant cloud service, does not collect telemetry, and never sells, rents, or shares your health records with third parties or advertisers.</p>
+
+    <h2>2. Data Accessed (Read-Only)</h2>
+    <p>When you explicitly authorize access via OAuth 2.0 (PKCE), ChartBridge reads only the health record categories you approve from:</p>
+    <ul>
+      <li><strong>Epic SMART on FHIR R4 / MyChart (e.g., LiveWell):</strong> patient demographics, allergies, medications, conditions, immunizations, lab/vital observations, and clinical visit notes.</li>
+      <li><strong>Google Health API v4:</strong> activity, heart rate, resting heart rate, sleep stages, SpO2, weight, and workout metrics.</li>
+      <li><strong>Optional Dashboard Sign-In with Google (OpenID Connect):</strong> when enabled on your private instance, ChartBridge requests only basic identity scopes (<code>openid email profile</code>) to verify that your Google account email matches your instance's allowlist and issue a signed, <code>HttpOnly</code> browser session cookie.</li>
+    </ul>
+    <p>ChartBridge is strictly <strong>read-only</strong> and never modifies, writes, or deletes data in your Epic/MyChart or Google Health accounts.</p>
+
+    <h2>3. Storage &amp; Encryption</h2>
+    <p>OAuth tokens and cached health records are stored solely in your private instance's local SQLite cache and encrypted token store, sealed at rest with <strong>AES-256-GCM</strong>. Access to the web dashboard and MCP endpoint is gated by your private access token and/or your allowlisted Google Sign-In session.</p>
+
+    <h2>4. AI Client Access</h2>
+    <p>Your records are exposed only to AI assistants that you explicitly connect using your private MCP endpoint and access token.</p>
+
+    <h2>5. Revocation &amp; Deletion</h2>
+    <p>You can revoke ChartBridge's access at any time from your MyChart / Epic portal or Google Account permissions, or delete all locally stored tokens and cached records with <code>chartbridge-mcp logout all</code>.</p>
+
+    <h2>6. Contact</h2>
+    <p>Questions about this Privacy Policy can be sent to <a href="mailto:dev@liquidmonks.com">dev@liquidmonks.com</a>.</p>
+    `,
+    "privacy",
+  );
+}
+
+export function renderTermsHtml(): string {
+  return renderLegalPage(
+    "Terms of Use",
+    "Last updated: December 21, 2026 · ChartBridge MCP by Liquid Monks",
+    `
+    <h2>1. Personal Health Utility — Not a Medical Device</h2>
+    <p>ChartBridge MCP is a personal software utility for viewing and summarizing your own health records. <strong>ChartBridge is not a medical device</strong>, does not provide clinical diagnoses, medical advice, or treatment recommendations, and is not a substitute for a licensed healthcare professional. Always verify medical decisions with your clinician.</p>
+
+    <h2>2. Not a HIPAA-Covered Cloud Service</h2>
+    <p>ChartBridge is designed for individual, patient-authorized access to your own records on your own hardware or private instance. It is not offered as a commercial HIPAA-covered cloud service.</p>
+
+    <h2>3. Read-Only Access &amp; User Responsibility</h2>
+    <p>You are responsible for safeguarding your private access token, vault key, and host environment. ChartBridge connects only to health portals and APIs you explicitly authorize and never writes back to upstream clinical systems.</p>
+
+    <h2>4. Availability &amp; Warranty Disclaimer</h2>
+    <p>ChartBridge MCP is open-source software licensed under the MIT License and provided <strong>"as is"</strong> without warranty of any kind. Data completeness and timeliness depend on your upstream EHR (Epic / MyChart) and wearable (Google Health) providers.</p>
+
+    <h2>5. Contact</h2>
+    <p>Questions about these Terms of Use can be sent to <a href="mailto:dev@liquidmonks.com">dev@liquidmonks.com</a>.</p>
+    `,
+    "terms",
+  );
+}
+

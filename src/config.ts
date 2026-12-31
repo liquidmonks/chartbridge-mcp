@@ -8,6 +8,9 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { z } from "zod";
 
+import { parseAllowedEmails, type WebGoogleAuthConfig } from "./auth/web-auth.js";
+import { parseConfiguredProfiles, type ProfileDefinition } from "./profiles.js";
+
 const boolish = z
   .enum(["true", "false", "1", "0", "on", "off", "yes", "no"])
   .transform((v) => ["true", "1", "on", "yes"].includes(v));
@@ -28,9 +31,15 @@ const optionalString = z
 const EnvSchema = z.object({
   CHARTBRIDGE_DATA_DIR: optionalString,
   CHARTBRIDGE_VAULT_KEY: optionalString,
-  CHARTBRIDGE_CACHE_TTL_HOURS: z.coerce.number().positive().max(24 * 365).default(24),
+  CHARTBRIDGE_CACHE_TTL_HOURS: z.coerce.number().min(0).max(24 * 3650).default(24),
   CHARTBRIDGE_CACHE_ENCRYPTION: boolish.default(true),
+  CHARTBRIDGE_RETAIN_HISTORY: boolish.default(true),
   CHARTBRIDGE_LOG_LEVEL: z.enum(["debug", "info", "warn", "error"]).default("info"),
+  CHARTBRIDGE_HTTP_AUTH_TOKEN: optionalString,
+  CHARTBRIDGE_PUBLIC_HOST: optionalString,
+  CHARTBRIDGE_AUTO_SYNC_SECONDS: z.coerce.number().int().min(0).max(86400).default(0),
+  CHARTBRIDGE_PROFILES: optionalString,
+  CHARTBRIDGE_WEB_ALLOWED_EMAILS: optionalString,
 
   EPIC_FHIR_BASE_URL: optionalUrl,
   EPIC_CLIENT_ID: optionalString,
@@ -39,7 +48,21 @@ const EnvSchema = z.object({
   GOOGLE_CLIENT_ID: optionalString,
   GOOGLE_CLIENT_SECRET: optionalString,
   GOOGLE_REDIRECT_URI: optionalUrl.default("http://127.0.0.1:4124/callback"),
+
+  GOOGLE_WEB_CLIENT_ID: optionalString,
+  GOOGLE_WEB_CLIENT_SECRET: optionalString,
+  GOOGLE_WEB_REDIRECT_URI: optionalUrl,
+
+  CHARTBRIDGE_CALENDAR_BRIEF_ENABLED: boolish.default(false),
+  CHARTBRIDGE_CALENDAR_ID: optionalString,
+  CHARTBRIDGE_CALENDAR_TIMEZONE: optionalString,
 });
+
+export interface CalendarBriefConfig {
+  enabled: boolean;
+  calendarId: string;
+  timeZone: string | undefined;
+}
 
 export interface EpicConfig {
   fhirBaseUrl: string;
@@ -57,11 +80,20 @@ export interface GoogleConfig {
 export interface AppConfig {
   dataDir: string;
   vaultKeyPassphrase: string | undefined;
+  /** Cache TTL in hours; 0 disables expiration so encrypted history is retained indefinitely. */
   cacheTtlHours: number;
   cacheEncryption: boolean;
+  /** When true, Google Health sync merges into local encrypted history instead of deleting older records. */
+  retainHistory: boolean;
   logLevel: "debug" | "info" | "warn" | "error";
+  httpAuthToken: string | undefined;
+  publicHost: string | undefined;
+  autoSyncSeconds: number;
+  profiles: ProfileDefinition[];
   epic: EpicConfig | undefined;
   google: GoogleConfig | undefined;
+  webGoogleAuth: WebGoogleAuthConfig | undefined;
+  calendarBrief: CalendarBriefConfig;
 }
 
 export function defaultDataDir(): string {
@@ -98,13 +130,35 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     ? { clientId: e.GOOGLE_CLIENT_ID, clientSecret: e.GOOGLE_CLIENT_SECRET, redirectUri: e.GOOGLE_REDIRECT_URI! }
     : undefined;
 
+  const allowedEmails = parseAllowedEmails(e.CHARTBRIDGE_WEB_ALLOWED_EMAILS);
+  const webGoogleAuth =
+    e.GOOGLE_WEB_CLIENT_ID && e.GOOGLE_WEB_CLIENT_SECRET && allowedEmails.length > 0
+      ? {
+          clientId: e.GOOGLE_WEB_CLIENT_ID,
+          clientSecret: e.GOOGLE_WEB_CLIENT_SECRET,
+          allowedEmails,
+          redirectUri: e.GOOGLE_WEB_REDIRECT_URI,
+        }
+      : undefined;
+
   return {
     dataDir: e.CHARTBRIDGE_DATA_DIR ? resolve(e.CHARTBRIDGE_DATA_DIR) : defaultDataDir(),
     vaultKeyPassphrase: e.CHARTBRIDGE_VAULT_KEY,
     cacheTtlHours: e.CHARTBRIDGE_CACHE_TTL_HOURS,
     cacheEncryption: e.CHARTBRIDGE_CACHE_ENCRYPTION,
+    retainHistory: e.CHARTBRIDGE_RETAIN_HISTORY,
     logLevel: e.CHARTBRIDGE_LOG_LEVEL,
+    httpAuthToken: e.CHARTBRIDGE_HTTP_AUTH_TOKEN,
+    publicHost: e.CHARTBRIDGE_PUBLIC_HOST?.toLowerCase(),
+    autoSyncSeconds: e.CHARTBRIDGE_AUTO_SYNC_SECONDS,
+    profiles: parseConfiguredProfiles(e.CHARTBRIDGE_PROFILES),
     epic,
     google,
+    webGoogleAuth,
+    calendarBrief: {
+      enabled: e.CHARTBRIDGE_CALENDAR_BRIEF_ENABLED,
+      calendarId: e.CHARTBRIDGE_CALENDAR_ID ?? "primary",
+      timeZone: e.CHARTBRIDGE_CALENDAR_TIMEZONE,
+    },
   };
 }

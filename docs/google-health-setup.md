@@ -32,6 +32,21 @@ node dist/index.js auth google
 node dist/index.js sync
 ```
 
+## 4. Multiple profiles (optional)
+
+To connect a second Google Health account alongside your primary profile without touching existing data:
+
+1. Add the secondary profile to `.env` (e.g. `CHARTBRIDGE_PROFILES=dahlia:Dahlia`).
+2. If your Google Cloud OAuth consent screen is in **Testing** mode, add the secondary account's email under **Audience → Test users**.
+3. Sign in and sync for that profile:
+
+```bash
+node dist/index.js auth google --profile dahlia
+node dist/index.js sync --profile dahlia
+```
+
+MCP tools accept an optional `profile` parameter (e.g. `get_live_vitals({ profile: "dahlia" })`), and `list_profiles` lists all configured/connected profiles.
+
 ## Notes on data types
 
 - Raw points come from `GET https://health.googleapis.com/v4/users/me/dataTypes/{type}/dataPoints`, filtered to a time range.
