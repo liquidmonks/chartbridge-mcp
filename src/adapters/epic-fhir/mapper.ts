@@ -176,12 +176,38 @@ export function mapObservation(o: F.Observation, fetchedAt: string): Vital | und
   };
 }
 
+function attachmentTextPriority(contentType?: string): number {
+  const ct = (contentType ?? "").toLowerCase().split(";")[0]!.trim();
+  if (ct === "text/plain") return 1;
+  if (ct === "text/html" || ct === "application/xhtml+xml") return 2;
+  if (ct === "text/xml" || ct === "application/xml") return 3;
+  if (ct === "text/rtf" || ct === "application/rtf") return 4;
+  // Unknown/omitted contentType on a clinical note Binary link is still worth trying after explicit text types.
+  if (ct === "") return 5;
+  return 99;
+}
+
+/**
+ * When a `DocumentReference` search bundle omits inline `attachment.data` (standard on Epic R4,
+ * which links `Binary/{id}` attachments such as `text/html` + `text/rtf`), pick the best
+ * human-readable attachment URL to fetch.
+ */
+export function selectReadableBinaryAttachment(d: F.DocumentReference): F.Attachment | undefined {
+  const attachments = (d.content ?? []).map((c) => c.attachment).filter((a): a is F.Attachment => Boolean(a));
+  if (attachments.some((a) => Boolean(a.data))) return undefined;
+  const candidates = attachments
+    .filter((a) => Boolean(a.url?.trim()) && attachmentTextPriority(a.contentType) < 99)
+    .sort((a, b) => attachmentTextPriority(a.contentType) - attachmentTextPriority(b.contentType));
+  return candidates[0];
+}
+
 export function mapDocumentReference(d: F.DocumentReference, fetchedAt: string): VisitNote {
   const attachments = (d.content ?? []).map((c) => c.attachment).filter((a): a is F.Attachment => Boolean(a));
   const inline =
     attachments.find((a) => a.data && a.contentType?.startsWith("text/plain")) ??
     attachments.find((a) => a.data && a.contentType?.startsWith("text/html")) ??
     attachments.find((a) => a.data);
+  const preferredBinary = selectReadableBinaryAttachment(d);
   const text = inline?.data ? sanitizeClinicalText(decodeAttachmentData(inline.data)) : undefined;
   return {
     id: d.id ?? "unknown",
@@ -190,7 +216,7 @@ export function mapDocumentReference(d: F.DocumentReference, fetchedAt: string):
     authors: (d.author ?? []).map((a) => a.display).filter((x): x is string => Boolean(x)),
     type: conceptText(d.type),
     text,
-    contentType: inline?.contentType ?? attachments[0]?.contentType,
+    contentType: inline?.contentType ?? preferredBinary?.contentType ?? attachments[0]?.contentType,
     attribution: attribution(d, fetchedAt),
   };
 }

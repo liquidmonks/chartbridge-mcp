@@ -9,6 +9,7 @@ export const EPIC_READ_SCOPES = [
   "patient/AllergyIntolerance.read",
   "patient/Immunization.read",
   "patient/DocumentReference.read",
+  "patient/Binary.read",
 ] as const;
 
 /** Launch-context and session scopes requested alongside the read scopes. */
@@ -35,7 +36,8 @@ export type EpicResourceType =
   | "Observation"
   | "AllergyIntolerance"
   | "Immunization"
-  | "DocumentReference";
+  | "DocumentReference"
+  | "Binary";
 
 /** Map a granted scope list to the resource types we are allowed to read. */
 export function readableResources(granted: readonly string[]): Set<EpicResourceType> {
