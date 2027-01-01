@@ -17,6 +17,7 @@ import {
 } from "../profiles.js";
 import type { SyncState } from "../storage/db.js";
 import { SEARCH_CATEGORIES, searchRecords, type SearchCategory } from "../storage/search.js";
+import { describeVitalInPlainEnglish, speakMinutes, speakTimes } from "../units-and-prose.js";
 import { ToolInputError } from "./sanitize.js";
 
 export interface RecordReader {
@@ -327,6 +328,7 @@ export const handlers = {
         value: v.value,
         unit: v.unit,
         components: v.components,
+        spokenSummary: describeVitalInPlainEnglish(v),
         effectiveDate: v.effectiveDate,
         effectiveEnd: v.effectiveEnd,
         attribution: v.attribution,
@@ -378,6 +380,7 @@ export const handlers = {
       min: number;
       max: number;
       average: number;
+      spokenSummary: string;
       daily: Array<{ date: string; value: number; samples: number }>;
     };
 
@@ -389,6 +392,27 @@ export const handlers = {
     }
 
     const round = (n: number) => Math.round(n * 100) / 100;
+    const fmtBucketSpoken = (type: VitalType, label: string, unit: string, avg: number, latestVal: number): string => {
+      if (unit === "min") {
+        return `${label} averaged ${speakMinutes(avg)} (most recently ${speakMinutes(latestVal)}).`;
+      }
+      if (type === "weight" || unit === "lbs") {
+        return `Body weight averaged ${Math.round(avg * 10) / 10} pounds (most recently ${Math.round(latestVal * 10) / 10} pounds).`;
+      }
+      if (type === "distance" || unit === "miles") {
+        return `Distance averaged ${round(avg)} miles (most recently ${round(latestVal)} miles).`;
+      }
+      if (type === "calories" || unit === "calories") {
+        return `Energy used averaged ${Math.round(avg).toLocaleString("en-US")} calories per day (most recently ${Math.round(latestVal).toLocaleString("en-US")} calories).`;
+      }
+      if (type === "steps") {
+        return `Daily steps averaged ${Math.round(avg).toLocaleString("en-US")} steps (most recently ${Math.round(latestVal).toLocaleString("en-US")} steps).`;
+      }
+      if (type === "heart-rate" || type === "resting-heart-rate") {
+        return `${label} averaged ${Math.round(avg)} beats a minute (most recently ${Math.round(latestVal)} beats a minute).`;
+      }
+      return `${label} averaged ${round(avg)}${unit ? ` ${unit}` : ""} (most recently ${round(latestVal)}${unit ? ` ${unit}` : ""}).`;
+    };
     const metrics: MetricBucket[] = [];
 
     for (const [type, list] of grouped.entries()) {
@@ -423,17 +447,23 @@ export const handlers = {
 
       const latest = list[0]!;
       const latestDay = daily[daily.length - 1];
+      const latestValue = isAdditive && latestDay ? latestDay.value : round(latest.value!);
+      const average = round(
+        isAdditive ? daily.reduce((s, d) => s + d.value, 0) / Math.max(daily.length, 1) : total / list.length,
+      );
+      const unitStr = latest.unit ?? "";
       metrics.push({
         type,
         label: latest.label,
-        unit: latest.unit ?? "",
+        unit: unitStr,
         aggregation: isAdditive ? "daily-sum" : "daily-average",
-        latestValue: isAdditive && latestDay ? latestDay.value : round(latest.value!),
+        latestValue,
         latestDate: isAdditive && latestDay ? latestDay.date : latest.effectiveDate,
         count: list.length,
         min: round(min),
         max: round(max),
-        average: round(isAdditive ? daily.reduce((s, d) => s + d.value, 0) / Math.max(daily.length, 1) : total / list.length),
+        average,
+        spokenSummary: fmtBucketSpoken(type, latest.label, unitStr, average, latestValue),
         daily,
       });
     }
@@ -528,6 +558,7 @@ export const handlers = {
       unit: v.unit,
       components: v.components,
       details: v.details,
+      spokenSummary: describeVitalInPlainEnglish(v),
       effectiveDate: v.effectiveDate,
       effectiveEnd: v.effectiveEnd,
       attribution: v.attribution,
@@ -564,7 +595,7 @@ export const TOOL_METADATA: Record<ToolName, { title: string; description: strin
   },
   list_medications: {
     title: "List medications",
-    description: "Medication name, dose, frequency, prescriber, status, and FHIR reference id.",
+    description: "Medication name, dose, humanized frequency, prescriber, status, and FHIR reference id.",
   },
   list_conditions: {
     title: "List conditions",
@@ -577,7 +608,7 @@ export const TOOL_METADATA: Record<ToolName, { title: string; description: strin
   list_recent_vitals: {
     title: "Recent vitals",
     description:
-      "Merged Epic vital-sign observations and Google Health v4 metrics (HR, resting HR, BP, SpO2, weight, sleep, steps, calories, active minutes, floors, workouts).",
+      "Merged Epic vital-sign observations and Google Health v4 metrics normalized to US/English units (pounds, miles, feet & inches, °F, calories, beats/min) with ready-to-speak plain-English `spokenSummary` sentences.",
   },
   get_visit_notes: {
     title: "Visit notes",
@@ -590,17 +621,17 @@ export const TOOL_METADATA: Record<ToolName, { title: string; description: strin
   get_google_health_overview: {
     title: "Google Health overview",
     description:
-      "Pre-aggregated Google Health summary (latest values, daily totals/averages, min/max, and daily trend series across steps, heart rate, resting HR, sleep, SpO2, weight, calories, active minutes, floors, and workouts).",
+      "Pre-aggregated Google Health summary in US/English units (latest values, daily totals/averages, min/max, plain-English `spokenSummary`, and daily trend series across steps, miles, heart rate, resting HR, sleep, SpO2, weight in lbs, calories, active minutes, floors, and workouts).",
   },
   get_live_vitals: {
     title: "Live today vitals",
     description:
-      "Latest heart rate (bpm + timestamp), today's heart-rate range, today's total steps & hourly breakdown, active minutes, calories, floors, resting HR, SpO2, and last sleep — ideal for answering 'What is my heart rate right now?' or 'How many steps do I have today?'.",
+      "Latest heart rate, today's heart-rate range, today's total steps & hourly breakdown, active minutes, calories, floors, resting HR, SpO2, last sleep, and a conversational `spokenSummary` — ideal for voice or chat assistants answering 'What is my heart rate right now?' or 'How did I sleep?'.",
   },
   query_vitals_range: {
     title: "Granular vitals & sessions by time range",
     description:
-      "Query exact timestamped readings, time-bucketed timelines (e.g. heart rate an hour ago in 5-min buckets), granular sleep details (sleep efficiency %, time in bed, awake time, sleep stages, Deep+REM restorative sleep, time to first Deep/REM, full awakenings, and short awakenings/interruptions; note Google Health's proprietary 0–100 Sleep Score is app-only and not exposed by Google Health API v4), and full workout details (calories, avg/max HR, distance, steps) for any time window.",
+      "Query exact timestamped readings in US/English units with natural-language `spokenSummary` explanations for every sleep night, workout (miles, calories, heart rate), and vital check-in.",
   },
 };
 
@@ -737,6 +768,7 @@ export function buildLiveVitalsSnapshot(
         value: Math.round(latestSleepVital.value! * 10) / 10,
         unit: latestSleepVital.unit ?? "",
         timestamp: latestSleepVital.effectiveDate,
+        spokenSummary: describeVitalInPlainEnglish(latestSleepVital),
         ...(latestSleepDet
           ? {
               efficiencyPercent:
@@ -773,6 +805,31 @@ export function buildLiveVitalsSnapshot(
       }
     : null;
 
+  const todayCalories = sumToday("calories");
+  const todayActiveMinutes = sumToday("active-minutes");
+  const todayFloors = sumToday("floors");
+  const latestRestingHr = latestOf("resting-heart-rate");
+  const latestSpo2 = latestOf("spo2");
+
+  const spokenBits: string[] = [];
+  if (latestHr) {
+    spokenBits.push(`Your most recent heartbeat check-in was ${Math.round(latestHr.value!)} beats a minute.`);
+  }
+  if (todayStepsTotal > 0 || todayActiveMinutes || todayCalories) {
+    const moveParts: string[] = [`taken ${Math.round(todayStepsTotal).toLocaleString("en-US")} steps`];
+    if (todayActiveMinutes) moveParts.push(`moved briskly for ${speakMinutes(todayActiveMinutes)}`);
+    if (todayCalories) moveParts.push(`used about ${todayCalories.toLocaleString("en-US")} calories of energy`);
+    spokenBits.push(`Today you have ${moveParts.join(", ")}.`);
+  }
+  if (latestRestingHr) {
+    spokenBits.push(`While resting quietly, your heart beats around ${Math.round(latestRestingHr.value)} times a minute.`);
+  }
+  if (latestSleep) {
+    spokenBits.push(
+      `Last night you slept for ${speakMinutes(latestSleep.value)}${typeof latestSleep.fullAwakeningsCount === "number" ? ` and woke up all the way ${speakTimes(latestSleep.fullAwakeningsCount)}` : ""}.`,
+    );
+  }
+
   const googleSync = ctx.reader.syncStates(prof).find((s) => s.source === "google-health");
   return {
     generatedAt: now.toISOString(),
@@ -780,6 +837,7 @@ export function buildLiveVitalsSnapshot(
     today,
     autoSyncSeconds,
     lastSyncAt: googleSync?.lastSyncAt ?? null,
+    spokenSummary: spokenBits.join(" "),
     latestHeartRate: latestHr
       ? { value: Math.round(latestHr.value!), unit: latestHr.unit ?? "beats/min", timestamp: latestHr.effectiveDate }
       : null,
@@ -789,11 +847,11 @@ export function buildLiveVitalsSnapshot(
       goal: 10_000,
       hourly,
     },
-    todayCalories: sumToday("calories"),
-    todayActiveMinutes: sumToday("active-minutes"),
-    todayFloors: sumToday("floors"),
-    latestRestingHr: latestOf("resting-heart-rate"),
-    latestSpo2: latestOf("spo2"),
+    todayCalories,
+    todayActiveMinutes,
+    todayFloors,
+    latestRestingHr,
+    latestSpo2,
     latestSleep,
   };
 }

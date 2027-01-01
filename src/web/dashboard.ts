@@ -671,6 +671,22 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
   .session-top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px; }
   .session-metrics { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
   .awake-list { font-size: 12px; color: var(--muted); margin-top: 8px; line-height: 1.5; }
+  .doctor-story {
+    margin: 11px 0 12px; padding: 13px 15px; border-radius: 13px;
+    background: var(--surface); border: 1px solid var(--border);
+    border-left: 3.5px solid var(--sage);
+    font-size: 14px; line-height: 1.62; color: var(--text);
+  }
+  .doctor-story p { margin: 0 0 8px; }
+  .doctor-story p:last-child { margin: 0; }
+  .stage-legend { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .stage-chip {
+    display: inline-flex; align-items: center; gap: 7px;
+    font-size: 12.5px; font-weight: 500; padding: 5px 11px; border-radius: 10px;
+    background: var(--surface); border: 1px solid var(--border); color: var(--text);
+  }
+  .stage-dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; }
+  .device-caption { margin-top: 9px; font-size: 12px; color: var(--muted); }
 
   /* Marlow — Floating River-Otter Health Guide & Non-Blocking Docked Drawer */
   .sr-only {
@@ -1671,29 +1687,136 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
     "respiratory-rate": "#0f766e",
   };
 
-  function fmtNum(v, unit) {
-    if (v === undefined || v === null) return "—";
-    if (unit === "min" && v >= 90) {
-      const h = Math.floor(v / 60);
-      const m = Math.round(v % 60);
-      return h + "h " + m + "m";
-    }
-    const n = Number(v);
-    return numFmt1 ? numFmt1.format(n) : String(Math.round(n * 10) / 10);
+  function round1Js(n) {
+    return Math.round(Number(n) * 10) / 10;
+  }
+  function round2Js(n) {
+    return Math.round(Number(n) * 100) / 100;
   }
   function fmtInt(v) {
     const n = Number(v || 0);
-    return intFmt ? intFmt.format(n) : String(Math.round(n));
+    return intFmt ? intFmt.format(Math.round(n)) : String(Math.round(n));
+  }
+  function speakMins(mins) {
+    if (mins === undefined || mins === null || !Number.isFinite(Number(mins))) return "0 minutes";
+    const total = Math.max(0, Math.round(Number(mins)));
+    if (total === 0) return "less than a minute";
+    const h = Math.floor(total / 60);
+    const m = total % 60;
+    const hPart = h === 1 ? "1 hour" : h + " hours";
+    const mPart = m === 1 ? "1 minute" : m + " minutes";
+    if (h === 0) return mPart;
+    if (m === 0) return hPart;
+    return hPart + " and " + mPart;
+  }
+  function speakTimesJs(count) {
+    const n = Math.max(0, Math.round(Number(count || 0)));
+    if (n === 0) return "0 times";
+    if (n === 1) return "once";
+    if (n === 2) return "twice";
+    return n + " times";
+  }
+  function speakFeetInches(totalInches) {
+    const rounded = Math.max(0, Math.round(Number(totalInches) * 2) / 2);
+    const ft = Math.floor(rounded / 12);
+    const inch = round1Js(rounded - ft * 12);
+    if (ft <= 0) return inch + (inch === 1 ? " inch" : " inches");
+    const ftWord = ft === 1 ? "1 foot" : ft + " feet";
+    if (inch === 0) return ftWord;
+    return ftWord + " " + inch + (inch === 1 ? " inch" : " inches");
+  }
+  function compactFeetInches(totalInches) {
+    const rounded = Math.max(0, Math.round(Number(totalInches) * 2) / 2);
+    const ft = Math.floor(rounded / 12);
+    const inch = round1Js(rounded - ft * 12);
+    if (ft <= 0) return inch + " in";
+    return inch === 0 ? ft + " ft" : ft + " ft " + inch + " in";
+  }
+  function cleanUnitLabel(unit, type) {
+    if (type === "bmi") return "";
+    const u = String(unit || "").trim();
+    const low = u.toLowerCase();
+    if (!u || low === "min" || low === "in" || low === "[in_i]") return "";
+    if (low === "kcal" || low === "cal" || low === "kilocalories") return "calories";
+    if (low === "lb" || low === "lbs" || low === "pounds") return "lbs";
+    if (low === "mi" || low === "mile" || low === "miles") return "miles";
+    if (low === "bpm" || low === "beats/min" || low === "beats/minute") return "beats/min";
+    if (low === "breaths/min" || low === "breaths/minute") return "breaths/min";
+    return u;
+  }
+  function fmtNum(v, unit, type) {
+    if (v === undefined || v === null || !Number.isFinite(Number(v))) return "—";
+    const n = Number(v);
+    const low = String(unit || "").trim().toLowerCase();
+    if (type === "height" || low === "in" || low === "[in_i]") {
+      return compactFeetInches(n);
+    }
+    if (low === "min") {
+      const total = Math.max(0, Math.round(n));
+      if (total < 60) return total + " min";
+      const h = Math.floor(total / 60);
+      const m = total % 60;
+      return m === 0 ? h + " hr" : h + " hr " + m + " min";
+    }
+    if (low === "steps" || low === "calories" || low === "kcal" || low === "floors") {
+      return fmtInt(n);
+    }
+    if (low === "miles" || low === "mi" || type === "distance") {
+      return String(n >= 10 ? round1Js(n) : round2Js(n));
+    }
+    return numFmt1 ? numFmt1.format(n) : String(round1Js(n));
+  }
+  function fmtSpokenReading(v, unit, type) {
+    if (v === undefined || v === null || !Number.isFinite(Number(v))) return "—";
+    const n = Number(v);
+    const low = String(unit || "").trim().toLowerCase();
+    if (type === "height" || low === "in" || low === "[in_i]") return speakFeetInches(n);
+    if (low === "min") return speakMins(n);
+    if (type === "weight" || low === "lbs" || low === "lb") return round1Js(n) + " pounds";
+    if (type === "distance" || low === "miles" || low === "mi") {
+      const mi = n >= 10 ? round1Js(n) : round2Js(n);
+      return mi + (mi === 1 ? " mile" : " miles");
+    }
+    if (type === "body-temperature" || low === "°f") return round1Js(n) + " °F";
+    if (type === "calories" || low === "calories" || low === "kcal") return fmtInt(n) + " calories";
+    if (type === "steps" || low === "steps") return fmtInt(n) + " steps";
+    if (type === "floors" || low === "floors") {
+      const fl = Math.round(n);
+      return fl + (fl === 1 ? " flight of stairs" : " flights of stairs");
+    }
+    if (type === "heart-rate" || type === "resting-heart-rate" || low === "bpm" || low === "beats/min") {
+      return Math.round(n) + " beats a minute";
+    }
+    if (type === "respiratory-rate" || low === "breaths/min") {
+      return round1Js(n) + " breaths a minute";
+    }
+    if (low === "%") return round1Js(n) + "%";
+    const u = cleanUnitLabel(unit, type);
+    return (numFmt1 ? numFmt1.format(n) : String(round1Js(n))) + (u ? " " + u : "");
+  }
+  function fmtFriendlyDate(ymd) {
+    if (!ymd) return "—";
+    const m = /^(\\d{4})-(\\d{2})-(\\d{2})/.exec(String(ymd).trim());
+    if (!m) return String(ymd);
+    const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12, 0, 0));
+    if (Number.isNaN(d.getTime())) return String(ymd);
+    return d.toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
+  }
+  function fmtClockOnly(iso) {
+    if (!iso) return "";
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return String(iso);
+    return shortTimeFmt ? shortTimeFmt.format(d) : d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   }
 
   function timeAgo(iso) {
-    if (!iso) return "no readings yet";
+    if (!iso) return "no check-ins yet";
     const diffSec = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 1000));
-    if (diffSec < 60) return diffSec + "s ago";
+    if (diffSec < 60) return "just now";
     const m = Math.round(diffSec / 60);
-    if (m < 60) return m + " min ago";
+    if (m < 60) return m + (m === 1 ? " minute ago" : " minutes ago");
     const h = Math.round(m / 60);
-    if (h < 24) return h + "h ago";
+    if (h < 24) return h + (h === 1 ? " hour ago" : " hours ago");
     return new Date(iso).toLocaleDateString();
   }
 
@@ -1713,7 +1836,7 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
   }
 
   function hrAreaSvg(points) {
-    if (!points || points.length === 0) return '<div class="empty" style="padding:14px 0 0;">No intraday heart rate points recorded yet today.</div>';
+    if (!points || points.length === 0) return '<div class="empty" style="padding:14px 0 0;">No heartbeats logged from your watch yet today.</div>';
     const vals = points.map((p) => p.value);
     const min = Math.min(...vals);
     const max = Math.max(...vals);
@@ -1745,7 +1868,7 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
       const x = pad + i * stepW + 1.5;
       const y = h - pad - bh;
       const fill = item.steps > 0 ? "#1f7a5c" : "var(--ring-track)";
-      return '<rect x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + Math.max(3, stepW - 3).toFixed(1) + '" height="' + bh.toFixed(1) + '" rx="3" fill="' + fill + '" opacity="' + (item.steps > 0 ? "0.9" : "0.7") + '"><title>' + item.hour + ':00 — ' + item.steps + ' steps</title></rect>';
+      return '<rect x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + Math.max(3, stepW - 3).toFixed(1) + '" height="' + bh.toFixed(1) + '" rx="3" fill="' + fill + '" opacity="' + (item.steps > 0 ? "0.9" : "0.7") + '"><title>' + item.hour + ':00 — ' + fmtInt(item.steps) + ' steps</title></rect>';
     }).join("");
     return '<svg class="live-chart" viewBox="0 0 ' + w + ' ' + h + '" preserveAspectRatio="none">' + bars + '</svg>';
   }
@@ -1789,7 +1912,7 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
       if (state) {
         el.innerHTML = '<span class="dot ok"></span>' + esc(label) + ": " + esc(timeAgo(state.lastSyncAt));
       } else {
-        el.innerHTML = '<span class="dot"></span>' + esc(label) + ": not synced";
+        el.innerHTML = '<span class="dot"></span>' + esc(label) + ": not connected yet";
       }
     };
     setPill("pill-google", "Google Health", bySource["google-health"]);
@@ -1807,43 +1930,55 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
     const hrSub = document.getElementById("live-hr-sub");
     const hrPills = document.getElementById("live-hr-pills");
     if (d.latestHeartRate) {
-      hrEl.innerHTML = esc(d.latestHeartRate.value) + '<span>bpm</span>';
-      const hrDate = new Date(d.latestHeartRate.timestamp);
-      const hrClock = !Number.isNaN(hrDate.getTime())
-        ? (shortTimeFmt ? shortTimeFmt.format(hrDate) : hrDate.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }))
-        : d.latestHeartRate.timestamp;
-      hrSub.textContent = "Recorded " + timeAgo(d.latestHeartRate.timestamp) + " (" + hrClock + ")";
+      hrEl.innerHTML = esc(d.latestHeartRate.value) + '<span>beats/min</span>';
+      const hrClock = fmtClockOnly(d.latestHeartRate.timestamp);
+      hrSub.textContent = "Your heart checked in " + timeAgo(d.latestHeartRate.timestamp) + (hrClock ? " (at " + hrClock + ")" : "");
     } else {
-      hrEl.innerHTML = '—<span>bpm</span>';
-      hrSub.textContent = "No heart rate readings cached yet.";
+      hrEl.innerHTML = '—<span>beats/min</span>';
+      hrSub.textContent = "Waiting for your watch to share a heartbeat.";
     }
     if (d.todayHeartRate && d.todayHeartRate.count > 0) {
       hrPills.innerHTML =
-        '<span class="stat-pill num">Low ' + d.todayHeartRate.min + '</span>' +
-        '<span class="stat-pill num">Avg ' + d.todayHeartRate.avg + '</span>' +
-        '<span class="stat-pill num">Peak ' + d.todayHeartRate.max + '</span>' +
-        '<span class="stat-pill num">' + d.todayHeartRate.count + ' readings</span>';
+        '<span class="stat-pill num">Gentlest ' + d.todayHeartRate.min + '</span>' +
+        '<span class="stat-pill num">Typical ' + d.todayHeartRate.avg + '</span>' +
+        '<span class="stat-pill num">Fastest ' + d.todayHeartRate.max + '</span>';
     } else {
-      hrPills.innerHTML = '<span class="stat-pill">Waiting for watch sync today</span>';
+      hrPills.innerHTML = '<span class="stat-pill">Waiting for watch check-in today</span>';
     }
     document.getElementById("live-hr-chart").innerHTML = hrAreaSvg(d.todayHeartRate ? d.todayHeartRate.points : []);
 
     const stepsTotal = d.todaySteps ? d.todaySteps.total : 0;
     const stepsGoal = d.todaySteps ? d.todaySteps.goal : 10000;
     document.getElementById("live-steps").innerHTML = esc(fmtInt(stepsTotal)) + '<span>steps</span>';
-    document.getElementById("live-steps-sub").textContent = Math.round((stepsTotal / Math.max(stepsGoal, 1)) * 100) + "% of " + fmtInt(stepsGoal) + " goal · " + d.today;
+    document.getElementById("live-steps-sub").textContent = Math.round((stepsTotal / Math.max(stepsGoal, 1)) * 100) + "% of your " + fmtInt(stepsGoal) + "-step daily goal";
     document.getElementById("live-steps-ring").innerHTML = activityRingsSvg(stepsTotal, d.todayActiveMinutes, d.todayCalories);
     document.getElementById("live-ring-legend").innerHTML =
-      '<span><span class="ring-dot" style="background:#1f7a5c"></span>Steps ' + Math.round((stepsTotal / 10000) * 100) + '%</span>' +
-      '<span><span class="ring-dot" style="background:#65a30d"></span>Active ' + (d.todayActiveMinutes ?? 0) + 'm / 30m</span>' +
-      '<span><span class="ring-dot" style="background:#d97706"></span>Calories ' + (d.todayCalories ?? 0) + ' kcal</span>';
+      '<span><span class="ring-dot" style="background:#1f7a5c"></span>Steps: ' + Math.round((stepsTotal / Math.max(stepsGoal, 1)) * 100) + '% of daily goal</span>' +
+      '<span><span class="ring-dot" style="background:#65a30d"></span>Active time: ' + (d.todayActiveMinutes ?? 0) + ' of 30 minutes</span>' +
+      '<span><span class="ring-dot" style="background:#d97706"></span>Energy used: ' + fmtInt(d.todayCalories ?? 0) + ' calories</span>';
     document.getElementById("live-steps-chart").innerHTML = hourlyStepsSvg(d.todaySteps ? d.todaySteps.hourly : []);
 
+    let sleepSub = "";
+    if (d.latestSleep) {
+      const subParts = [];
+      if (typeof d.latestSleep.efficiencyPercent === "number") {
+        subParts.push("Asleep " + d.latestSleep.efficiencyPercent + "% of bed time");
+      }
+      if (typeof d.latestSleep.fullAwakeningsCount === "number") {
+        subParts.push(
+          d.latestSleep.fullAwakeningsCount === 0
+            ? "slept right through"
+            : "woke up " + speakTimesJs(d.latestSleep.fullAwakeningsCount),
+        );
+      }
+      sleepSub = subParts.join(" · ");
+    }
+
     const minis = [
-      { type: "active-minutes", label: "Active Min", val: d.todayActiveMinutes, unit: "min", color: "#4d7c0f" },
-      { type: "calories", label: "Calories", val: d.todayCalories, unit: "kcal", color: "#d97706" },
-      { type: "floors", label: "Floors", val: d.todayFloors, unit: "floors", color: "#65a30d" },
-      { type: "resting-heart-rate", label: "Resting HR", val: d.latestRestingHr ? d.latestRestingHr.value : null, unit: "bpm", color: "#d94848" },
+      { type: "active-minutes", label: "Active Time", val: d.todayActiveMinutes, unit: "min", color: "#4d7c0f" },
+      { type: "calories", label: "Energy Used", val: d.todayCalories, unit: "calories", color: "#d97706" },
+      { type: "floors", label: "Stairs Climbed", val: d.todayFloors, unit: "floors", color: "#65a30d" },
+      { type: "resting-heart-rate", label: "Resting Heart", val: d.latestRestingHr ? d.latestRestingHr.value : null, unit: "beats/min", color: "#d94848" },
       { type: "spo2", label: "Blood Oxygen", val: d.latestSpo2 ? d.latestSpo2.value : null, unit: "%", color: "#0f766e" },
       {
         type: "sleep",
@@ -1851,22 +1986,19 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
         val: d.latestSleep ? d.latestSleep.value : null,
         unit: "min",
         color: "#7c5cbf",
-        sub: d.latestSleep && typeof d.latestSleep.efficiencyPercent === "number"
-          ? d.latestSleep.efficiencyPercent + "% efficiency" +
-            (typeof d.latestSleep.fullAwakeningsCount === "number" ? " · " + d.latestSleep.fullAwakeningsCount + "x awake" : "")
-          : "",
+        sub: sleepSub,
       },
     ];
     document.getElementById("live-mini-row").innerHTML = minis.map((m) => {
-      const txt = m.val === null || m.val === undefined ? "—" : fmtNum(m.val, m.unit);
-      const u = m.unit === "min" && m.val >= 90 ? "" : m.unit;
+      const txt = m.val === null || m.val === undefined ? "—" : fmtNum(m.val, m.unit, m.type);
+      const u = m.val === null || m.val === undefined ? "" : cleanUnitLabel(m.unit, m.type);
       const subHtml = m.sub ? '<div style="font-size:11px;color:var(--muted);margin-top:4px">' + esc(m.sub) + '</div>' : "";
       return '<div class="mini-card clickable" tabindex="0" role="button" aria-label="Inspect ' + esc(m.label) + ' details" data-detail-type="' + esc(m.type) + '" data-detail-title="' + esc(m.label) + '"><div class="mini-head"><span class="mini-label">' + esc(m.label) + '</span><span style="width:8px;height:8px;border-radius:50%;background:' + m.color + '"></span></div>' +
-        '<div class="mini-val num">' + esc(txt) + '<span>' + esc(u) + '</span></div>' + subHtml + '</div>';
+        '<div class="mini-val num">' + esc(txt) + (u ? '<span>' + esc(u) + '</span>' : '') + '</div>' + subHtml + '</div>';
     }).join("");
 
     const upd = document.getElementById("live-updated");
-    if (upd) upd.textContent = d.lastSyncAt ? "Synced " + timeAgo(d.lastSyncAt) + " · Tap Refresh Live anytime" : "Not synced yet";
+    if (upd) upd.textContent = d.lastSyncAt ? "Updated " + timeAgo(d.lastSyncAt) + " · Tap Refresh Live anytime" : "Not connected yet";
   }
 
   async function loadOverview() {
@@ -1884,12 +2016,12 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
     grid.innerHTML = data.metrics.map((m) => {
       const isBar = m.aggregation === "daily-sum";
       const color = COLOR_BY_TYPE[m.type] || "#1f7a5c";
-      const valText = fmtNum(m.latestValue, m.unit);
-      const unitLabel = m.unit === "min" && m.latestValue >= 90 ? "" : m.unit;
+      const valText = fmtNum(m.latestValue, m.unit, m.type);
+      const unitLabel = cleanUnitLabel(m.unit, m.type);
       return '<div class="card clickable" tabindex="0" role="button" aria-label="Inspect ' + esc(m.label) + ' historical details" data-detail-type="' + esc(m.type) + '" data-detail-title="' + esc(m.label) + '">' +
-        '<div class="card-head"><span class="card-title"><span style="width:7px;height:7px;border-radius:50%;background:' + color + '"></span>' + esc(m.label) + '</span><span class="inspect-hint">Details →</span></div>' +
-        '<div class="card-val num">' + esc(valText) + '<span>' + esc(unitLabel) + '</span></div>' +
-        '<div class="card-stats num"><span>Avg ' + esc(fmtNum(m.average, m.unit)) + '</span><span>Min ' + esc(fmtNum(m.min, m.unit)) + '</span><span>Max ' + esc(fmtNum(m.max, m.unit)) + '</span></div>' +
+        '<div class="card-head"><span class="card-title"><span style="width:7px;height:7px;border-radius:50%;background:' + color + '"></span>' + esc(m.label) + '</span><span class="inspect-hint">See story →</span></div>' +
+        '<div class="card-val num">' + esc(valText) + (unitLabel ? '<span>' + esc(unitLabel) + '</span>' : '') + '</div>' +
+        '<div class="card-stats num"><span>Typical ' + esc(fmtNum(m.average, m.unit, m.type)) + '</span><span>Low ' + esc(fmtNum(m.min, m.unit, m.type)) + '</span><span>High ' + esc(fmtNum(m.max, m.unit, m.type)) + '</span></div>' +
         sparkSvg(m.daily, isBar, color) +
       '</div>';
     }).join("");
@@ -1903,76 +2035,89 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
     renderChart(data.records);
   }
 
+  function formatClinicalVitalFriendly(v) {
+    if (v.type === "blood-pressure" && v.components && v.components.length >= 2) {
+      const sys = v.components.find((c) => /systolic/i.test(c.label)) || v.components[0];
+      const dia = v.components.find((c) => /diastolic/i.test(c.label)) || v.components[1];
+      return Math.round(sys.value) + " over " + Math.round(dia.value) + " (" + Math.round(sys.value) + " squeezing, " + Math.round(dia.value) + " resting)";
+    }
+    if (v.components && v.components.length) {
+      return v.components.map((c) => c.label + ": " + fmtSpokenReading(c.value, c.unit, v.type)).join(" · ");
+    }
+    return fmtSpokenReading(v.value, v.unit, v.type);
+  }
+
   function renderChart(r) {
     const ab = document.getElementById("allergy-banner");
     if (r.allergies && r.allergies.length > 0) {
       ab.classList.remove("hidden");
-      ab.innerHTML = "<strong>Allergies:</strong> " + r.allergies.map((a) => esc(a.substance) + (a.criticality ? " (" + esc(a.criticality) + ")" : "")).join(" · ");
+      ab.innerHTML = "<strong>Allergies to watch out for:</strong> " + r.allergies.map((a) => esc(a.substance) + (a.criticality ? " (" + esc(a.criticality) + " sensitivity)" : "")).join(" · ");
     } else {
       ab.classList.add("hidden");
     }
 
     const demo = document.getElementById("patient-demographics");
     if (r.patient) {
+      const genderWord = r.patient.gender ? r.patient.gender.charAt(0).toUpperCase() + r.patient.gender.slice(1) : "";
       demo.innerHTML = "<strong>" + esc(r.patient.name || "Patient") + "</strong>" +
-        (r.patient.birthDate ? " · DOB: " + esc(r.patient.birthDate) : "") +
-        (r.patient.gender ? " · " + esc(r.patient.gender) : "");
+        (r.patient.birthDate ? " · Born " + esc(fmtFriendlyDate(r.patient.birthDate)) : "") +
+        (genderWord ? " · " + esc(genderWord) : "");
     } else {
-      demo.textContent = "No Epic / LiveWell patient record cached yet.";
+      demo.textContent = "No Epic / LiveWell patient chart connected yet.";
     }
 
     const medsEl = document.getElementById("meds-wrap");
     if (!r.medications || r.medications.length === 0) {
-      medsEl.innerHTML = '<div class="empty">No medications cached.</div>';
+      medsEl.innerHTML = '<div class="empty">No medicines listed on this chart yet.</div>';
     } else {
-      medsEl.innerHTML = "<table><thead><tr><th>Medication</th><th>Dose / Frequency</th><th>Status</th><th>Prescriber</th></tr></thead><tbody>" +
+      medsEl.innerHTML = "<table><thead><tr><th>Medicine</th><th>How Often</th><th>Status</th><th>Doctor</th></tr></thead><tbody>" +
         r.medications.map((m) => "<tr><td><strong>" + esc(m.name) + "</strong></td><td>" + esc([m.dose, m.frequency].filter(Boolean).join(" · ") || "—") + '</td><td><span class="badge ' + (m.status === "active" ? "active" : "") + '">' + esc(m.status) + "</span></td><td>" + esc(m.prescriber || "—") + "</td></tr>").join("") +
         "</tbody></table>";
     }
 
     const condsEl = document.getElementById("conds-wrap");
     if (!r.conditions || r.conditions.length === 0) {
-      condsEl.innerHTML = '<div class="empty">No conditions cached.</div>';
+      condsEl.innerHTML = '<div class="empty">No health conditions listed on this chart yet.</div>';
     } else {
-      condsEl.innerHTML = "<table><thead><tr><th>Condition</th><th>Status</th><th>Onset</th></tr></thead><tbody>" +
-        r.conditions.map((c) => "<tr><td><strong>" + esc(c.display) + '</strong></td><td><span class="badge ' + (c.clinicalStatus === "active" ? "active" : "") + '">' + esc(c.clinicalStatus || "—") + "</span></td><td>" + esc(c.onsetDate || c.recordedDate || "—") + "</td></tr>").join("") +
+      condsEl.innerHTML = "<table><thead><tr><th>Health Note / Condition</th><th>Status</th><th>First Noted</th></tr></thead><tbody>" +
+        r.conditions.map((c) => "<tr><td><strong>" + esc(c.display) + '</strong></td><td><span class="badge ' + (c.clinicalStatus === "active" ? "active" : "") + '">' + esc(c.clinicalStatus || "—") + "</span></td><td>" + esc(fmtFriendlyDate(c.onsetDate || c.recordedDate)) + "</td></tr>").join("") +
         "</tbody></table>";
     }
 
     const epicVitals = (r.vitals || []).filter((v) => v.attribution && v.attribution.source === "epic-fhir").slice(0, 40);
     const evEl = document.getElementById("epic-vitals-wrap");
     if (epicVitals.length === 0) {
-      evEl.innerHTML = '<div class="empty">No Epic clinical vitals cached.</div>';
+      evEl.innerHTML = '<div class="empty">No doctor-office measurements saved yet.</div>';
     } else {
-      evEl.innerHTML = "<table><thead><tr><th>Vital / Observation</th><th>Value</th><th>Date</th></tr></thead><tbody>" +
+      evEl.innerHTML = "<table><thead><tr><th>Checkup Measurement</th><th>Reading (US Units)</th><th>Day Checked</th></tr></thead><tbody>" +
         epicVitals.map((v) => {
-          const val = v.components && v.components.length ? v.components.map((c) => c.label + ": " + c.value + " " + (c.unit || "")).join(" / ") : (v.value ?? "—") + " " + (v.unit || "");
-          return "<tr><td>" + esc(v.label) + "</td><td><strong>" + esc(val.trim()) + "</strong></td><td>" + esc((v.effectiveDate || "").slice(0, 10)) + "</td></tr>";
+          const val = formatClinicalVitalFriendly(v);
+          return "<tr><td>" + esc(v.label) + "</td><td><strong>" + esc(val.trim()) + "</strong></td><td>" + esc(fmtFriendlyDate((v.effectiveDate || "").slice(0, 10))) + "</td></tr>";
         }).join("") +
         "</tbody></table>";
     }
 
     const immEl = document.getElementById("imm-wrap");
     if (!r.immunizations || r.immunizations.length === 0) {
-      immEl.innerHTML = '<div class="empty">No immunizations cached.</div>';
+      immEl.innerHTML = '<div class="empty">No vaccines listed on this chart yet.</div>';
     } else {
-      immEl.innerHTML = "<table><thead><tr><th>Vaccine</th><th>Date</th><th>Status</th></tr></thead><tbody>" +
-        r.immunizations.map((i) => "<tr><td>" + esc(i.vaccine) + "</td><td>" + esc(i.occurrenceDate || "—") + "</td><td>" + esc(i.status) + "</td></tr>").join("") +
+      immEl.innerHTML = "<table><thead><tr><th>Vaccine</th><th>Day Given</th><th>Status</th></tr></thead><tbody>" +
+        r.immunizations.map((i) => "<tr><td>" + esc(i.vaccine) + "</td><td>" + esc(fmtFriendlyDate(i.occurrenceDate)) + "</td><td>" + esc(i.status) + "</td></tr>").join("") +
         "</tbody></table>";
     }
 
     const notesEl = document.getElementById("notes-wrap");
     if (!r.notes || r.notes.length === 0) {
-      notesEl.innerHTML = '<div class="empty">No visit notes cached.</div>';
+      notesEl.innerHTML = '<div class="empty">No doctor visit notes saved yet.</div>';
     } else {
       const sortedNotes = [...r.notes].sort((a, b) => (b.date || "").localeCompare(a.date || ""));
       notesEl.innerHTML = sortedNotes.map((n, idx) => {
         const cls = idx >= 6 ? "note-box deferred" : "note-box";
         const header =
-          "<div><strong>" + esc(n.title) + "</strong> · " + esc((n.date || "").slice(0, 10)) +
+          "<div><strong>" + esc(n.title) + "</strong> · " + esc(fmtFriendlyDate((n.date || "").slice(0, 10))) +
           (n.authors && n.authors.length ? " · " + esc(n.authors.join(", ")) : "") + "</div>";
         if (!n.text) {
-          return '<div class="' + cls + '">' + header + '<div class="empty">Note header synced (full note body requires Epic Binary.Read).</div></div>';
+          return '<div class="' + cls + '">' + header + '<div class="empty">Visit title saved from your clinic chart.</div></div>';
         }
         if (n.text.length <= 360) {
           return '<div class="' + cls + '">' + header + '<div class="note-text">' + esc(n.text) + "</div></div>";
@@ -2059,11 +2204,11 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
   liveSyncBtn.addEventListener("click", async () => {
     const status = document.getElementById("sync-status");
     liveSyncBtn.disabled = true;
-    status.textContent = "Pulling fresh watch data...";
+    status.textContent = "Checking your watch...";
     try {
       await loadLive("force");
       await Promise.all([loadOverview(), loadRecords()]);
-      status.textContent = "Updated!";
+      status.textContent = "All caught up!";
       setTimeout(() => { status.textContent = ""; }, 3000);
     } catch {
       status.textContent = "Refresh failed";
@@ -2076,7 +2221,7 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
   syncBtn.addEventListener("click", async () => {
     const status = document.getElementById("sync-status");
     syncBtn.disabled = true;
-    status.textContent = "Full sync...";
+    status.textContent = "Refreshing records...";
     try {
       const res = await fetch(API_BASE + "/sync" + profileQs("?"), { method: "POST", cache: "no-store" });
       const data = await res.json();
@@ -2084,7 +2229,7 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
         status.textContent = data.error || "Sync unavailable";
       } else {
         const okCount = (data.summaries || []).filter((s) => s.ok).length;
-        status.textContent = "Synced " + okCount + " source(s).";
+        status.textContent = okCount === 1 ? "Updated 1 connected source." : "Updated " + okCount + " connected sources.";
         await Promise.all([loadLive(), loadOverview(), loadRecords()]);
       }
     } catch {
@@ -2112,149 +2257,252 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
   }
 
   function renderSleepDetails(items) {
-    if (!items || items.length === 0) return '<div class="empty">No sleep sessions cached in this window. Try switching to 7d or 30d.</div>';
+    if (!items || items.length === 0) {
+      return '<div class="empty">No nights of sleep were logged in this time window. Tap <strong>7d</strong> or <strong>30d</strong> above to see recent nights.</div>';
+    }
     const cardsHtml = items.map((s) => {
       const det = s.details || {};
       const st = det.stageMinutes || {};
-      const awake = st.awake || 0, rem = st.rem || 0, light = st.light || 0, deep = st.deep || 0, restless = st.restless || 0;
+      const awake = Number(st.awake ?? st.AWAKE ?? 0);
+      const rem = Number(st.rem ?? st.REM ?? 0);
+      const light = Number(st.light ?? st.LIGHT ?? 0);
+      const deep = Number(st.deep ?? st.DEEP ?? 0);
+      const restless = Number(st.restless ?? st.RESTLESS ?? 0);
       const totalStages = awake + rem + light + deep + restless;
       const pct = (v) => totalStages > 0 ? Math.round((v / totalStages) * 100) : 0;
-      const minutesAsleep = typeof det.minutesAsleep === "number" ? det.minutesAsleep : s.value;
-      const minutesInBed = typeof det.minutesInBed === "number" ? det.minutesInBed : null;
+      const minutesAsleep = typeof det.minutesAsleep === "number" ? det.minutesAsleep : Number(s.value || 0);
+      const minutesInBed = typeof det.minutesInBed === "number"
+        ? det.minutesInBed
+        : (typeof det.minutesInSleepPeriod === "number" ? det.minutesInSleepPeriod : null);
       const minutesAwake = typeof det.minutesAwake === "number" ? det.minutesAwake : awake;
       const eff = typeof det.sleepEfficiencyPercent === "number"
         ? det.sleepEfficiencyPercent
-        : (minutesInBed && minutesInBed > 0 && typeof minutesAsleep === "number"
+        : (minutesInBed && minutesInBed > 0 && minutesAsleep > 0
           ? Math.max(0, Math.min(100, Math.round((minutesAsleep / minutesInBed) * 100)))
           : null);
       const fullAwakenings = typeof det.fullAwakeningsCount === "number"
         ? det.fullAwakeningsCount
         : (typeof det.awakeCount === "number" ? det.awakeCount : 0);
-      const shortAwakeningsCount = typeof det.shortAwakeningsCount === "number" ? det.shortAwakeningsCount : null;
-      const shortAwakeningsMin = typeof det.shortAwakeningsMinutes === "number" ? det.shortAwakeningsMinutes : null;
-      const restorativeMin = typeof det.restorativeMinutes === "number"
-        ? det.restorativeMinutes
-        : (deep + rem > 0 ? deep + rem : null);
-      const restorativePct = typeof det.restorativePercent === "number"
-        ? det.restorativePercent
-        : (restorativeMin && minutesAsleep > 0 ? Math.min(100, Math.round((restorativeMin / minutesAsleep) * 100)) : null);
+      const shortAwakeningsCount = typeof det.shortAwakeningsCount === "number" ? det.shortAwakeningsCount : 0;
+      const shortAwakeningsMin = typeof det.shortAwakeningsMinutes === "number" ? det.shortAwakeningsMinutes : 0;
       const timeToRestorative = typeof det.timeToFirstDeepOrRemMinutes === "number" ? det.timeToFirstDeepOrRemMinutes : null;
-      const awakeEvents = Array.isArray(det.stages)
-        ? det.stages.filter((x) => x.type === "AWAKE").slice(0, 10).map((x) => fmtTime(x.startTime) + " (" + x.minutes + "m)")
+      const fallAsleepMin = typeof det.minutesToFallAsleep === "number" && det.minutesToFallAsleep > 0 ? det.minutesToFallAsleep : null;
+      const awakeMoments = Array.isArray(det.stages)
+        ? det.stages
+            .filter((x) => x.type === "AWAKE" && Number(x.minutes || 0) > 0)
+            .slice(0, 6)
+            .map((x) => "around " + fmtClockOnly(x.startTime) + " for " + speakMins(x.minutes))
         : [];
 
-      const durationPills = [
-        eff !== null ? '<span class="stat-pill"><strong>Efficiency:</strong> ' + esc(eff) + '%</span>' : "",
-        minutesInBed !== null ? '<span class="stat-pill"><strong>Time in bed:</strong> ' + esc(fmtNum(minutesInBed, "min")) + '</span>' : "",
-        '<span class="stat-pill"><strong>Total awake:</strong> ' + esc(fmtNum(minutesAwake, "min")) + '</span>',
-        typeof det.minutesToFallAsleep === "number" && det.minutesToFallAsleep > 0
-          ? '<span class="stat-pill"><strong>To fall asleep:</strong> ' + esc(det.minutesToFallAsleep) + 'm</span>' : "",
-        typeof det.minutesAfterWakeUp === "number" && det.minutesAfterWakeUp > 0
-          ? '<span class="stat-pill"><strong>After wake up:</strong> ' + esc(det.minutesAfterWakeUp) + 'm</span>' : "",
-      ].filter(Boolean).join("");
+      let p1 = minutesInBed
+        ? "You climbed into bed for <strong>" + esc(speakMins(minutesInBed)) + "</strong> and slept for <strong>" + esc(speakMins(minutesAsleep)) + "</strong>" +
+          (eff !== null ? "—so you were fast asleep for <strong>" + esc(eff) + "%</strong> of your time in bed." : ".")
+        : "You slept for <strong>" + esc(speakMins(minutesAsleep)) + "</strong>.";
+      if (fallAsleepMin !== null) {
+        p1 += " It took you about <strong>" + esc(speakMins(fallAsleepMin)) + "</strong> to drift off to sleep.";
+      }
 
-      const qualityPills = [
-        restorativeMin !== null
-          ? '<span class="stat-pill"><strong>Deep + REM:</strong> ' + esc(fmtNum(restorativeMin, "min")) + (restorativePct !== null ? ' (' + esc(restorativePct) + '%)' : "") + '</span>'
-          : "",
-        timeToRestorative !== null
-          ? '<span class="stat-pill"><strong>Time to first Deep/REM:</strong> ' + esc(timeToRestorative) + 'm</span>'
-          : "",
-        shortAwakeningsCount !== null
-          ? '<span class="stat-pill"><strong>Short awakenings / Interruptions:</strong> ' + esc(shortAwakeningsCount) + 'x' + (shortAwakeningsMin ? ' (' + esc(shortAwakeningsMin) + 'm)' : "") + '</span>'
-          : "",
-        '<span class="stat-pill"><strong>Full awakenings:</strong> ' + esc(fullAwakenings) + 'x</span>',
-        restless > 0
-          ? '<span class="stat-pill"><strong>Restless:</strong> ' + esc(fmtNum(restless, "min")) + (det.restlessCount ? ' (' + esc(det.restlessCount) + 'x)' : "") + '</span>'
-          : "",
-        typeof det.outOfBedCount === "number" && det.outOfBedCount > 0
-          ? '<span class="stat-pill"><strong>Out of bed:</strong> ' + esc(det.outOfBedCount) + 'x</span>'
-          : "",
-        typeof det.sourceDevice === "string" && det.sourceDevice
-          ? '<span class="stat-pill"><strong>Source:</strong> ' + esc(det.sourceDevice) + '</span>'
-          : "",
-      ].filter(Boolean).join("");
+      let p2 = "";
+      if (totalStages > 0) {
+        p2 = "While you slept, your body got <strong>" + esc(speakMins(deep)) + "</strong> of deep body-fixing sleep, <strong>" +
+          esc(speakMins(rem)) + "</strong> of dreaming sleep, and <strong>" + esc(speakMins(light)) + "</strong> of cozy light sleep.";
+        if (timeToRestorative !== null && timeToRestorative > 0) {
+          p2 += " You settled into your first deep or dreaming sleep after about <strong>" + esc(speakMins(timeToRestorative)) + "</strong>.";
+        }
+      }
+
+      let p3 = "";
+      if (minutesAwake > 0 || fullAwakenings > 0) {
+        if (fullAwakenings === 0) {
+          p3 = "You slept right through the night without waking up all the way, with only about <strong>" + esc(speakMins(minutesAwake)) + "</strong> of brief wiggle-and-turn moments.";
+        } else {
+          p3 = "During the night, you were awake for <strong>" + esc(speakMins(minutesAwake)) + "</strong> altogether and woke up all the way <strong>" + esc(speakTimesJs(fullAwakenings)) + "</strong>" +
+            (awakeMoments.length > 0 ? " (" + esc(awakeMoments.join(", and ")) + ")" : "");
+          if (shortAwakeningsCount > 0) {
+            p3 += ", plus <strong>" + esc(shortAwakeningsCount) + "</strong> tiny toss-and-turn moments" +
+              (shortAwakeningsMin > 0 ? " (about " + esc(speakMins(shortAwakeningsMin)) + " in all)" : "") +
+              " that are totally normal and too quick to remember.";
+          } else {
+            p3 += ".";
+          }
+        }
+      }
+
+      const storyHtml =
+        '<div class="doctor-story">' +
+          "<p>" + p1 + "</p>" +
+          (p2 ? "<p>" + p2 + "</p>" : "") +
+          (p3 ? "<p>" + p3 + "</p>" : "") +
+        "</div>";
 
       const barHtml = totalStages > 0
         ? '<div class="stage-bar">' +
-            '<div style="width:' + pct(deep) + '%;background:#0f766e" title="Deep: ' + deep + 'm"></div>' +
-            '<div style="width:' + pct(light) + '%;background:#1f7a5c" title="Light: ' + light + 'm"></div>' +
-            '<div style="width:' + pct(rem) + '%;background:#7c5cbf" title="REM: ' + rem + 'm"></div>' +
-            (restless > 0 ? '<div style="width:' + pct(restless) + '%;background:#d97706" title="Restless: ' + restless + 'm"></div>' : "") +
-            '<div style="width:' + pct(awake) + '%;background:#d94848" title="Awake: ' + awake + 'm"></div>' +
-          '</div>' +
-          '<div class="session-metrics">' +
-            '<span class="stat-pill">Deep: ' + fmtNum(deep, "min") + ' (' + pct(deep) + '%)</span>' +
-            '<span class="stat-pill">Light: ' + fmtNum(light, "min") + ' (' + pct(light) + '%)</span>' +
-            '<span class="stat-pill">REM: ' + fmtNum(rem, "min") + ' (' + pct(rem) + '%)</span>' +
-            (restless > 0 ? '<span class="stat-pill">Restless: ' + fmtNum(restless, "min") + ' (' + pct(restless) + '%)</span>' : "") +
-            '<span class="stat-pill">Awake: ' + fmtNum(awake, "min") + ' (' + pct(awake) + '%)</span>' +
-          '</div>'
-        : '<div class="empty" style="padding:4px 0 0;">Stage breakdown not included in this sleep log (run Full Sync to refresh).</div>';
+            '<div style="width:' + pct(deep) + '%;background:#0f766e" title="Deep body-fixing sleep: ' + esc(speakMins(deep)) + '"></div>' +
+            '<div style="width:' + pct(light) + '%;background:#1f7a5c" title="Cozy light sleep: ' + esc(speakMins(light)) + '"></div>' +
+            '<div style="width:' + pct(rem) + '%;background:#7c5cbf" title="Dreaming sleep: ' + esc(speakMins(rem)) + '"></div>' +
+            (restless > 0 ? '<div style="width:' + pct(restless) + '%;background:#d97706" title="Restless time: ' + esc(speakMins(restless)) + '"></div>' : "") +
+            '<div style="width:' + pct(awake) + '%;background:#d94848" title="Awake in bed: ' + esc(speakMins(awake)) + '"></div>' +
+          "</div>" +
+          '<div class="stage-legend">' +
+            '<span class="stage-chip"><span class="stage-dot" style="background:#0f766e"></span>Deep recharging sleep: <strong>' + esc(speakMins(deep)) + "</strong></span>" +
+            '<span class="stage-chip"><span class="stage-dot" style="background:#1f7a5c"></span>Cozy light sleep: <strong>' + esc(speakMins(light)) + "</strong></span>" +
+            '<span class="stage-chip"><span class="stage-dot" style="background:#7c5cbf"></span>Dreaming sleep: <strong>' + esc(speakMins(rem)) + "</strong></span>" +
+            (restless > 0 ? '<span class="stage-chip"><span class="stage-dot" style="background:#d97706"></span>Wiggly restless time: <strong>' + esc(speakMins(restless)) + "</strong></span>" : "") +
+            '<span class="stage-chip"><span class="stage-dot" style="background:#d94848"></span>Awake in bed: <strong>' + esc(speakMins(minutesAwake)) + "</strong></span>" +
+          "</div>"
+        : '<div class="empty" style="padding:4px 0 0;">Your watch only saved total sleep time for this night (tap Full Sync to check for sleep stages).</div>';
 
-      const awakeHtml = awakeEvents.length > 0
-        ? '<div class="awake-list"><strong>Full awake moments (' + fullAwakenings + '):</strong> ' + esc(awakeEvents.join(" · ")) + '</div>'
+      const devHtml = typeof det.sourceDevice === "string" && det.sourceDevice
+        ? '<div class="device-caption">Shared by your ' + esc(det.sourceDevice) + "</div>"
         : "";
-      const badgeTxt = fmtNum(s.value, "min") + " asleep" + (eff !== null ? " · " + eff + "% efficiency" : "") + " · " + fullAwakenings + "x awake";
+
+      const badgeTxt = speakMins(minutesAsleep) + " asleep";
       return '<div class="session-card">' +
-        '<div class="session-top"><strong>' + esc(fmtTime(det.bedtime || s.effectiveDate)) + ' → ' + esc(fmtTime(det.wakeTime || s.effectiveEnd)) + '</strong>' +
-        '<span class="badge active">' + esc(badgeTxt) + '</span></div>' +
-        '<div class="session-metrics" style="margin-bottom:8px">' + durationPills + '</div>' +
+        '<div class="session-top"><strong>' + esc(fmtTime(det.bedtime || s.effectiveDate)) + " to " + esc(fmtTime(det.wakeTime || s.effectiveEnd)) + "</strong>" +
+        '<span class="badge active">' + esc(badgeTxt) + "</span></div>" +
+        storyHtml +
         barHtml +
-        '<div class="session-metrics" style="margin-top:8px">' + qualityPills + '</div>' +
-        awakeHtml +
-      '</div>';
+        devHtml +
+      "</div>";
     }).join("");
-    const apiNoteHtml = '<div style="margin-top:10px;padding:10px 12px;border-radius:12px;background:var(--surface-2);font-size:12px;color:var(--muted);line-height:1.5">' +
-      '<strong>About Google Health Sleep Score:</strong> Google Health API v4 exposes sleep duration, efficiency, sleep stages, full awakenings, and short awakenings/interruptions shown above. ' +
-      'The Google Health / Fitbit app&#39;s proprietary 0–100 <em>Sleep Score</em> and personal in-range/below-range bands (<em>Time to sound sleep</em>, <em>Sound sleep</em>, <em>Restlessness</em>, <em>Interruptions</em>, <em>Full awakenings</em>) are app-only and are not exposed by the API.' +
-    '</div>';
-    return cardsHtml + apiNoteHtml;
+    const friendlyNoteHtml = '<div style="margin-top:10px;padding:11px 13px;border-radius:12px;background:var(--surface-2);font-size:12.5px;color:var(--muted);line-height:1.55">' +
+      "<strong>Friendly note about sleep scores:</strong> Your watch shares all of your real sleep times, dreaming stages, and wake-ups above. Fitbit&#39;s single 0-to-100 game score stays inside the Fitbit phone app." +
+    "</div>";
+    return cardsHtml + friendlyNoteHtml;
   }
 
   function renderExerciseDetails(items) {
-    if (!items || items.length === 0) return '<div class="empty">No workouts cached in this window. Try switching to 7d or 30d.</div>';
+    if (!items || items.length === 0) {
+      return '<div class="empty">No workouts were logged in this time window. Tap <strong>7d</strong> or <strong>30d</strong> above to see recent workouts.</div>';
+    }
     return items.map((w) => {
       const det = w.details || {};
-      const pills = [
-        '<span class="stat-pill">Duration: ' + esc(fmtNum(w.value, "min")) + '</span>',
-        det.caloriesKcal !== undefined ? '<span class="stat-pill">Calories: ' + esc(Math.round(det.caloriesKcal)) + ' kcal</span>' : "",
-        det.avgHeartRate !== undefined ? '<span class="stat-pill">Avg HR: ' + esc(Math.round(det.avgHeartRate)) + ' bpm</span>' : "",
-        det.maxHeartRate !== undefined ? '<span class="stat-pill">Max HR: ' + esc(Math.round(det.maxHeartRate)) + ' bpm</span>' : "",
-        det.distanceMeters !== undefined ? '<span class="stat-pill">Distance: ' + esc(fmtNum(det.distanceMeters, "m")) + ' m</span>' : "",
-        det.steps !== undefined ? '<span class="stat-pill">Steps: ' + esc(fmtInt(det.steps)) + '</span>' : "",
-        det.activeZoneMinutes !== undefined ? '<span class="stat-pill">Active Zone: ' + esc(Math.round(det.activeZoneMinutes)) + ' min</span>' : "",
-        typeof det.sourceDevice === "string" && det.sourceDevice ? '<span class="stat-pill"><strong>Source:</strong> ' + esc(det.sourceDevice) + '</span>' : "",
+      const cleanName = String(w.label || "Workout").replace(/^Exercise\\s*\\((.+)\\)$/i, "$1");
+      const titleName = cleanName.charAt(0).toUpperCase() + cleanName.slice(1);
+      const miles = typeof det.distanceMiles === "number"
+        ? det.distanceMiles
+        : (typeof det.distanceMeters === "number" ? round2Js(det.distanceMeters / 1609.344) : null);
+      const avgHr = typeof det.avgHeartRate === "number" ? det.avgHeartRate : (typeof det.averageHeartRateBpm === "number" ? det.averageHeartRateBpm : null);
+      const maxHr = typeof det.maxHeartRate === "number" ? det.maxHeartRate : (typeof det.maxHeartRateBpm === "number" ? det.maxHeartRateBpm : null);
+
+      let story = "You did <strong>" + esc(titleName) + "</strong> for <strong>" + esc(speakMins(w.value)) + "</strong>";
+      if (miles && miles > 0) {
+        story += ", going <strong>" + esc(miles) + (miles === 1 ? " mile" : " miles") + "</strong>";
+      }
+      if (typeof det.steps === "number" && det.steps > 0) {
+        story += " (about <strong>" + esc(fmtInt(det.steps)) + " steps</strong>)";
+      }
+      if (typeof det.caloriesKcal === "number" && det.caloriesKcal > 0) {
+        story += " and using <strong>" + esc(fmtInt(det.caloriesKcal)) + " calories</strong> of energy";
+      }
+      story += ".";
+      if (avgHr !== null) {
+        story += " Your heart beat around <strong>" + esc(Math.round(avgHr)) + " beats a minute</strong> on average" +
+          (maxHr !== null ? " and reached <strong>" + esc(Math.round(maxHr)) + " beats a minute</strong> at your fastest push." : ".");
+      }
+
+      const chips = [
+        '<span class="stage-chip">Moved for <strong>' + esc(speakMins(w.value)) + "</strong></span>",
+        miles && miles > 0 ? '<span class="stage-chip">Went <strong>' + esc(miles) + (miles === 1 ? " mile" : " miles") + "</strong></span>" : "",
+        typeof det.caloriesKcal === "number" ? '<span class="stage-chip">Used <strong>' + esc(fmtInt(det.caloriesKcal)) + " calories</strong></span>" : "",
+        typeof det.steps === "number" ? '<span class="stage-chip">Took <strong>' + esc(fmtInt(det.steps)) + " steps</strong></span>" : "",
+        avgHr !== null ? '<span class="stage-chip">Heart averaged <strong>' + esc(Math.round(avgHr)) + " beats a minute</strong></span>" : "",
       ].filter(Boolean).join("");
+
+      const devHtml = typeof det.sourceDevice === "string" && det.sourceDevice
+        ? '<div class="device-caption">Shared by your ' + esc(det.sourceDevice) + "</div>"
+        : "";
+
       return '<div class="session-card">' +
-        '<div class="session-top"><strong>' + esc(w.label) + '</strong><span class="card-date">' + esc(fmtTime(w.effectiveDate)) + (w.effectiveEnd ? ' → ' + esc(fmtTime(w.effectiveEnd)) : '') + '</span></div>' +
-        '<div class="session-metrics">' + pills + '</div>' +
-      '</div>';
+        '<div class="session-top"><strong>' + esc(titleName) + '</strong><span class="card-date">' + esc(fmtTime(w.effectiveDate)) + (w.effectiveEnd ? " to " + esc(fmtTime(w.effectiveEnd)) : "") + "</span></div>" +
+        '<div class="doctor-story"><p>' + story + "</p></div>" +
+        '<div class="stage-legend">' + chips + "</div>" +
+        devHtml +
+      "</div>";
     }).join("");
+  }
+
+  function buildGenericDoctorStory(type, stats, totalCount, unit) {
+    if (!stats || !stats.count) return "";
+    const avg = stats.avg, min = stats.min, max = stats.max;
+    let text = "";
+    switch (type) {
+      case "heart-rate":
+        text = "Your heart pumps blood all through your body like a steady little drum. Across these " + esc(fmtInt(totalCount)) +
+          " check-ins, your heart beat around <strong>" + esc(Math.round(avg)) + " times a minute</strong> on average—resting as gently as <strong>" +
+          esc(Math.round(min)) + " times a minute</strong> and reaching <strong>" + esc(Math.round(max)) + " times a minute</strong> when you were active.";
+        break;
+      case "resting-heart-rate":
+        text = "When you are sitting or sleeping quietly, your heart beats around <strong>" + esc(Math.round(avg)) + " times a minute</strong> (between <strong>" +
+          esc(Math.round(min)) + "</strong> and <strong>" + esc(Math.round(max)) + " times a minute</strong>). A calm, steady pace means your heart doesn&#39;t have to work too hard while you rest.";
+        break;
+      case "spo2":
+        text = "Your blood oxygen averaged <strong>" + esc(round1Js(avg)) + "%</strong> (between <strong>" + esc(round1Js(min)) + "%</strong> and <strong>" + esc(round1Js(max)) +
+          "%</strong>). That tells us how full of fresh air your blood is as it travels from your lungs to your muscles and brain.";
+        break;
+      case "steps":
+        text = "Every step helps keep your legs and heart strong! In this window, you averaged <strong>" + esc(fmtInt(avg)) +
+          " steps</strong> per check-in, reaching up to <strong>" + esc(fmtInt(max)) + " steps</strong> on your busiest stretch.";
+        break;
+      case "distance":
+        text = "You traveled about <strong>" + esc(round2Js(avg)) + " miles</strong> on average per check-in here, going up to <strong>" + esc(round2Js(max)) + " miles</strong> on your longest stretch.";
+        break;
+      case "weight":
+        text = "Your scale logged an average of <strong>" + esc(round1Js(avg)) + " pounds</strong> in this window (between <strong>" + esc(round1Js(min)) + "</strong> and <strong>" + esc(round1Js(max)) + " pounds</strong>).";
+        break;
+      case "calories":
+        text = "Calories count how much fuel your body uses to think, breathe, and play—averaging about <strong>" + esc(fmtInt(avg)) + " calories</strong> per day here (up to <strong>" + esc(fmtInt(max)) + " calories</strong>).";
+        break;
+      case "active-minutes":
+        text = "You spent about <strong>" + esc(speakMins(avg)) + "</strong> on average moving briskly enough to give your heart a healthy workout (up to <strong>" + esc(speakMins(max)) + "</strong>).";
+        break;
+      case "floors":
+        text = "You climbed about <strong>" + esc(Math.round(avg)) + " flights of stairs</strong> on average (up to <strong>" + esc(Math.round(max)) + " flights</strong>).";
+        break;
+      case "respiratory-rate":
+        text = "While resting quietly, you took about <strong>" + esc(round1Js(avg)) + " breaths a minute</strong> (between <strong>" + esc(round1Js(min)) + "</strong> and <strong>" + esc(round1Js(max)) + " breaths a minute</strong>).";
+        break;
+      case "hrv":
+        text = "Heart-rate bounce measures the tiny natural pauses between heartbeats—averaging <strong>" + esc(round1Js(avg)) + " milliseconds</strong> here. Comfortable pauses usually mean your body is resting and recharging well.";
+        break;
+      default:
+        text = "Across this window, your readings averaged <strong>" + esc(fmtSpokenReading(avg, unit, type)) + "</strong> (ranging from <strong>" +
+          esc(fmtSpokenReading(min, unit, type)) + "</strong> to <strong>" + esc(fmtSpokenReading(max, unit, type)) + "</strong>).";
+    }
+    return '<div class="doctor-story" style="margin-top:0;margin-bottom:14px"><p>' + text + "</p></div>";
   }
 
   function renderGenericDetails(data) {
     const stats = data.stats || {};
-    const summaryHtml = stats.count
-      ? '<div class="stat-pills" style="margin-bottom:14px;">' +
-          '<span class="stat-pill num">Readings: ' + esc(data.totalMatching) + '</span>' +
-          '<span class="stat-pill num">Min: ' + esc(stats.min) + '</span>' +
-          '<span class="stat-pill num">Avg: ' + esc(stats.avg) + '</span>' +
-          '<span class="stat-pill num">Max: ' + esc(stats.max) + '</span>' +
-        '</div>'
-      : "";
+    const sampleUnit = data.items && data.items[0] ? data.items[0].unit : "";
+    const storyHtml = buildGenericDoctorStory(data.type, stats, data.totalMatching || 0, sampleUnit);
     if (data.buckets && data.buckets.length > 0) {
+      const isSteps = data.type === "steps";
       const rows = data.buckets.slice().reverse().slice(0, 60).map((b) =>
-        '<tr><td>' + esc(fmtTime(b.start)) + '</td><td class="num"><strong>' + esc(data.type === "steps" ? b.sum : b.avg) + '</strong></td><td class="num">' + esc(b.min) + ' – ' + esc(b.max) + '</td><td class="num">' + esc(b.count) + '</td></tr>'
+        "<tr><td>" + esc(fmtTime(b.start)) + '</td><td class="num"><strong>' +
+        esc(isSteps ? fmtInt(b.sum) + " steps" : Math.round(b.avg) + " beats a minute") +
+        '</strong></td><td class="num">' +
+        esc(isSteps ? fmtInt(b.min) + " to " + fmtInt(b.max) + " steps" : Math.round(b.min) + " to " + Math.round(b.max) + " beats/min") +
+        '</td><td class="num">' + esc(b.count === 1 ? "1 check-in" : fmtInt(b.count) + " check-ins") + "</td></tr>"
       ).join("");
-      return summaryHtml +
-        '<table><thead><tr><th>Time Window</th><th>' + (data.type === "steps" ? "Total" : "Average") + '</th><th>Range</th><th>Samples</th></tr></thead><tbody>' + rows + '</tbody></table>';
+      return storyHtml +
+        "<table><thead><tr><th>When</th><th>" + (isSteps ? "Steps Taken" : "Typical Heartbeat") + "</th><th>Lowest to Highest</th><th>Watch Check-Ins</th></tr></thead><tbody>" + rows + "</tbody></table>";
     }
-    if (!data.items || data.items.length === 0) return '<div class="empty">No readings found in this time window. Try selecting 7d or 30d above.</div>';
+    if (!data.items || data.items.length === 0) {
+      return '<div class="empty">No check-ins were found in this time window. Tap <strong>7d</strong> or <strong>30d</strong> above to look further back.</div>';
+    }
     const rows = data.items.slice(0, 80).map((it) =>
-      '<tr><td>' + esc(fmtTime(it.effectiveDate)) + '</td><td class="num"><strong>' + esc(fmtNum(it.value, it.unit)) + ' ' + esc(it.unit || "") + '</strong></td><td>' + esc(it.label) + '</td></tr>'
+      "<tr><td>" + esc(fmtTime(it.effectiveDate)) + '</td><td class="num"><strong>' + esc(fmtSpokenReading(it.value, it.unit, it.type || data.type)) + "</strong></td><td>" + esc(it.label) + "</td></tr>"
     ).join("");
-    return summaryHtml + '<table><thead><tr><th>Timestamp</th><th>Value</th><th>Metric</th></tr></thead><tbody>' + rows + '</tbody></table>';
+    return storyHtml + "<table><thead><tr><th>When</th><th>Reading</th><th>What Was Checked</th></tr></thead><tbody>" + rows + "</tbody></table>";
+  }
+
+  function describeDetailSubtitle(type, count, hours) {
+    const win = hours >= 48 ? "the last " + Math.round(hours / 24) + " days" : "the last " + hours + " hours";
+    if (!count) return "No check-ins logged in " + win;
+    if (type === "sleep") return "Showing " + (count === 1 ? "1 night of sleep" : fmtInt(count) + " nights of sleep") + " from " + win;
+    if (type === "exercise") return "Showing " + (count === 1 ? "1 workout" : fmtInt(count) + " workouts") + " from " + win;
+    return "Showing " + (count === 1 ? "1 check-in" : fmtInt(count) + " check-ins") + " from " + win;
   }
 
   async function loadDetailData() {
@@ -2265,7 +2513,7 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
     }
     detailAbort = typeof AbortController !== "undefined" ? new AbortController() : null;
     modalBody.scrollTop = 0;
-    modalBody.innerHTML = '<div class="empty">Loading granular readings...</div>';
+    modalBody.innerHTML = '<div class="empty">Opening your story...</div>';
     const bucket = activeDetailType === "heart-rate" || activeDetailType === "steps"
       ? (activeDetailHours <= 2 ? 5 : activeDetailHours <= 24 ? 15 : activeDetailHours <= 168 ? 60 : 1440)
       : undefined;
@@ -2278,17 +2526,17 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
       });
     } catch (err) {
       if (err && err.name === "AbortError") return;
-      if (reqId === detailReqSeq) modalBody.innerHTML = '<div class="empty">Could not load detailed readings.</div>';
+      if (reqId === detailReqSeq) modalBody.innerHTML = '<div class="empty">Could not load these readings right now.</div>';
       return;
     }
     if (reqId !== detailReqSeq) return;
     if (!res.ok) {
-      modalBody.innerHTML = '<div class="empty">Could not load detailed readings.</div>';
+      modalBody.innerHTML = '<div class="empty">Could not load these readings right now.</div>';
       return;
     }
     const data = await res.json();
     if (reqId !== detailReqSeq) return;
-    modalSub.textContent = (data.totalMatching || 0) + " cached reading(s) in the last " + (activeDetailHours >= 48 ? Math.round(activeDetailHours / 24) + " days" : activeDetailHours + " hours");
+    modalSub.textContent = describeDetailSubtitle(activeDetailType, data.totalMatching || 0, activeDetailHours);
     if (activeDetailType === "sleep") modalBody.innerHTML = renderSleepDetails(data.items);
     else if (activeDetailType === "exercise") modalBody.innerHTML = renderExerciseDetails(data.items);
     else modalBody.innerHTML = renderGenericDetails(data);
@@ -2310,7 +2558,11 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
     document.querySelectorAll("#detail-range-group .range-btn").forEach((b) => {
       b.classList.toggle("active", Number(b.dataset.dhours) === activeDetailHours);
     });
-    if (detailDialog && !detailDialog.open) detailDialog.showModal();
+    if (detailDialog && !detailDialog.open) {
+      detailDialog.showModal();
+      const closeBtn = document.getElementById("detail-modal-close");
+      if (closeBtn) closeBtn.focus();
+    }
     void loadDetailData();
   }
 

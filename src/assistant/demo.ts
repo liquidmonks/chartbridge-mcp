@@ -49,12 +49,40 @@ export function createSyntheticDemoContext(nowFn: () => Date = () => new Date())
         effectiveEnd: wake.toISOString(),
         codes: [],
         details: {
+          bedtime: bed.toISOString(),
+          wakeTime: wake.toISOString(),
+          minutesAsleep: sleepMin,
+          minutesAwake: 32,
+          minutesInBed: sleepMin + 32,
           minutesInSleepPeriod: sleepMin + 32,
           sleepEfficiencyPercent: opts.baseEff + ((d % 3) - 1),
+          restorativeMinutes: deep + rem,
+          restorativePercent: Math.round(((deep + rem) / sleepMin) * 100),
           restorativeSleepPercent: Math.round(((deep + rem) / sleepMin) * 100),
+          timeToFirstDeepOrRemMinutes: 36 + (d % 4) * 5,
           minutesToFallAsleep: 14 + (d % 5),
           fullAwakeningsCount: 1 + (d % 2),
-          stageMinutes: { DEEP: deep, REM: rem, LIGHT: light, AWAKE: 18 },
+          shortAwakeningsCount: 12 + (d % 6),
+          shortAwakeningsMinutes: 14,
+          stageMinutes: { deep, rem, light, awake: 32 },
+          stages: [
+            {
+              type: "AWAKE",
+              startTime: new Date(bed.getTime() + 140 * 60_000).toISOString(),
+              endTime: new Date(bed.getTime() + 158 * 60_000).toISOString(),
+              minutes: 18,
+            },
+            ...(d % 2 === 1
+              ? [
+                  {
+                    type: "AWAKE",
+                    startTime: new Date(wake.getTime() - 75 * 60_000).toISOString(),
+                    endTime: new Date(wake.getTime() - 61 * 60_000).toISOString(),
+                    minutes: 14,
+                  },
+                ]
+              : []),
+          ],
           sourceDevice: opts.device,
         },
         attribution: { source: "google-health", sourceRef: `sleep/${prefix}-${d}`, fetchedAt: isoAt },
@@ -84,11 +112,31 @@ export function createSyntheticDemoContext(nowFn: () => Date = () => new Date())
         attribution: { source: "google-health", sourceRef: `active/${prefix}-${d}`, fetchedAt: isoAt },
       });
       vitals.push({
+        id: `${prefix}:calories:${d}`,
+        type: "calories",
+        label: "Total calories",
+        value: 2140 + ((d * 85) % 340),
+        unit: "calories",
+        effectiveDate: noon.toISOString(),
+        codes: [],
+        attribution: { source: "google-health", sourceRef: `calories/${prefix}-${d}`, fetchedAt: isoAt },
+      });
+      vitals.push({
+        id: `${prefix}:distance:${d}`,
+        type: "distance",
+        label: "Distance",
+        value: Math.round((3.8 + ((d * 0.45) % 2.1)) * 100) / 100,
+        unit: "miles",
+        effectiveDate: noon.toISOString(),
+        codes: [],
+        attribution: { source: "google-health", sourceRef: `distance/${prefix}-${d}`, fetchedAt: isoAt },
+      });
+      vitals.push({
         id: `${prefix}:rhr:${d}`,
         type: "resting-heart-rate",
         label: "Resting heart rate",
         value: opts.baseRhr + ((d % 3) - 1),
-        unit: "bpm",
+        unit: "beats/min",
         effectiveDate: noon.toISOString(),
         codes: [],
         attribution: { source: "google-health", sourceRef: `rhr/${prefix}-${d}`, fetchedAt: isoAt },
@@ -102,7 +150,16 @@ export function createSyntheticDemoContext(nowFn: () => Date = () => new Date())
           unit: "min",
           effectiveDate: noon.toISOString(),
           codes: [],
-          details: { caloriesKcal: 310, averageHeartRateBpm: 136, maxHeartRateBpm: 161, sourceDevice: opts.device },
+          details: {
+            caloriesKcal: d % 6 === 0 ? 310 : 185,
+            distanceMiles: d % 6 === 0 ? 3.12 : 1.84,
+            steps: d % 6 === 0 ? 5240 : 3680,
+            avgHeartRate: d % 6 === 0 ? 136 : 112,
+            maxHeartRate: d % 6 === 0 ? 161 : 128,
+            averageHeartRateBpm: d % 6 === 0 ? 136 : 112,
+            maxHeartRateBpm: d % 6 === 0 ? 161 : 128,
+            sourceDevice: opts.device,
+          },
           attribution: { source: "google-health", sourceRef: `exercise/${prefix}-${d}`, fetchedAt: isoAt },
         });
       }
@@ -180,6 +237,50 @@ export function createSyntheticDemoContext(nowFn: () => Date = () => new Date())
       clinicalStatus: "active",
       onsetDate: "2024-03-12",
       attribution: { source: "epic-fhir", sourceRef: "Condition/demo-cond-1", fetchedAt: isoAt },
+    },
+  ];
+  alexEpic.vitals = [
+    {
+      id: "demo-vital-bp",
+      type: "blood-pressure",
+      label: "Blood pressure",
+      components: [
+        { label: "Systolic blood pressure", value: 122, unit: "mmHg" },
+        { label: "Diastolic blood pressure", value: 76, unit: "mmHg" },
+      ],
+      effectiveDate: "2026-11-18T15:05:00Z",
+      codes: [],
+      attribution: { source: "epic-fhir", sourceRef: "Observation/demo-bp", fetchedAt: isoAt },
+    },
+    {
+      id: "demo-vital-wt",
+      type: "weight",
+      label: "Body weight",
+      value: 76.4,
+      unit: "kg",
+      effectiveDate: "2026-11-18T15:05:00Z",
+      codes: [],
+      attribution: { source: "epic-fhir", sourceRef: "Observation/demo-wt", fetchedAt: isoAt },
+    },
+    {
+      id: "demo-vital-ht",
+      type: "height",
+      label: "Body height",
+      value: 177.8,
+      unit: "cm",
+      effectiveDate: "2026-11-18T15:05:00Z",
+      codes: [],
+      attribution: { source: "epic-fhir", sourceRef: "Observation/demo-ht", fetchedAt: isoAt },
+    },
+    {
+      id: "demo-vital-temp",
+      type: "body-temperature",
+      label: "Body temperature",
+      value: 37.0,
+      unit: "Cel",
+      effectiveDate: "2026-11-18T15:05:00Z",
+      codes: [],
+      attribution: { source: "epic-fhir", sourceRef: "Observation/demo-temp", fetchedAt: isoAt },
     },
   ];
   alexEpic.notes = [

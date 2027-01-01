@@ -15,6 +15,7 @@ import type {
   VitalType,
 } from "../types.js";
 import { decodeAttachmentData, sanitizeClinicalText } from "../../mcp/sanitize.js";
+import { normalizeVitalToEnglishUnits } from "../../units-and-prose.js";
 import type * as F from "./fhir-types.js";
 
 const LOINC = "http://loinc.org";
@@ -215,7 +216,7 @@ export function mapObservation(o: F.Observation, fetchedAt: string): Vital | und
       value: c.valueQuantity!.value!,
       unit: c.valueQuantity?.unit ?? c.valueQuantity?.code,
     }));
-  return {
+  return normalizeVitalToEnglishUnits({
     id: `epic:${o.id ?? "unknown"}`,
     type: info.type,
     label: info.label,
@@ -226,7 +227,7 @@ export function mapObservation(o: F.Observation, fetchedAt: string): Vital | und
     effectiveEnd: o.effectivePeriod?.end,
     codes: codings(o.code),
     attribution: attribution(o, fetchedAt),
-  };
+  });
 }
 
 function attachmentTextPriority(contentType?: string): number {

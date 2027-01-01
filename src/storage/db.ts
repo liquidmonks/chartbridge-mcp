@@ -23,6 +23,7 @@ import type {
 import { DEFAULT_PROFILE_ID, normalizeProfileId } from "../profiles.js";
 import { emptyRecords } from "../adapters/types.js";
 import { humanizeMedicationFrequency } from "../adapters/epic-fhir/mapper.js";
+import { normalizeVitalToEnglishUnits } from "../units-and-prose.js";
 
 export type RecordCategory = "patient" | "allergy" | "medication" | "condition" | "immunization" | "vital" | "note";
 
@@ -313,7 +314,17 @@ export class HealthCache {
         ? this.db.prepare("SELECT * FROM records WHERE profile = ? AND category = ? AND source = ?").all(prof, category, source)
         : this.db.prepare("SELECT * FROM records WHERE profile = ? AND category = ?").all(prof, category)
     ) as Array<{ profile: string; source: string; category: string; id: string; payload: string; encrypted: number }>;
-    return rows.map((row) => this.decode(row) as CategoryMap[C]);
+    return rows.map((row) => {
+      const decoded = this.decode(row);
+      if (category === "vital") {
+        return normalizeVitalToEnglishUnits(decoded as Vital) as CategoryMap[C];
+      }
+      if (category === "medication") {
+        const med = decoded as Medication;
+        return (med.frequency ? { ...med, frequency: humanizeMedicationFrequency(med.frequency) } : med) as CategoryMap[C];
+      }
+      return decoded as CategoryMap[C];
+    });
   }
 
   getAll(profile?: string): NormalizedRecords {
@@ -322,9 +333,7 @@ export class HealthCache {
     const patients = this.list("patient", undefined, prof);
     out.patient = patients.find((p) => p.attribution.source === "epic-fhir") ?? patients[0];
     out.allergies = this.list("allergy", undefined, prof);
-    out.medications = this.list("medication", undefined, prof).map((m) =>
-      m.frequency ? { ...m, frequency: humanizeMedicationFrequency(m.frequency) } : m,
-    );
+    out.medications = this.list("medication", undefined, prof);
     out.conditions = this.list("condition", undefined, prof);
     out.immunizations = this.list("immunization", undefined, prof);
     out.vitals = this.list("vital", undefined, prof);
