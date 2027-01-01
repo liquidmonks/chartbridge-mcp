@@ -812,7 +812,7 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
   .marlow-thinking i:nth-child(3) { animation-delay: 0.36s; }
 
   .marlow-chips {
-    flex-shrink: 0; display: flex; flex-wrap: wrap; gap: 6px; max-height: 76px; overflow-y: auto;
+    flex-shrink: 0; display: flex; flex-wrap: wrap; gap: 6px; max-height: 116px; overflow-y: auto;
     padding: 8px 14px; border-top: 1px solid var(--border); background: var(--surface);
     scrollbar-width: thin;
   }
