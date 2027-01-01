@@ -340,6 +340,62 @@ describe("Marlow floating health guide & zero-PHI /demo sandbox", () => {
       expect(claireReply.reply).toContain("Sulfonamides (Synthetic Demo)");
       expect(claireReply.reply).toContain("Hypothyroidism, stable on replacement");
       expect(claireReply.reply).toContain("Recent Doctor Visits (Claire (Demo)");
+
+      // Gizmo follow-up checks: zero CLI commands in browser UI or /privacy, 980px docked shift, WCAG AA tokens, friendly errors
+      expect(demoHtml).not.toContain("chartbridge-mcp auth");
+      expect(demoHtml).toContain("@media (min-width: 980px)");
+      expect(demoHtml).toContain("--coral: #b92b2b");
+      expect(demoHtml).toContain("--subtle: #59524b");
+      expect(demoHtml).toContain("--sage-fill: #1b6b50");
+
+      const privacyHtml = await (await fetch(`${base}/privacy`)).text();
+      expect(privacyHtml).not.toContain("chartbridge-mcp logout");
+      expect(privacyHtml).toContain("fictional, in-memory synthetic data");
+
+      const emptyChat = await fetch(`${base}/api/demo/assistant/chat`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ profile: "default", message: "   " }),
+      });
+      expect(emptyChat.status).toBe(400);
+      const emptyErr = (await emptyChat.json()) as { error: string };
+      expect(emptyErr.error).toBe("Please enter a question for Marlow.");
+      expect(emptyErr.error).not.toContain("[");
+
+      // Legacy cached `"1 time(s) per d"` rows in SQLite normalize on read
+      cache.replaceSource(
+        {
+          source: "epic-fhir",
+          profile: "ariane",
+          records: {
+            patient: {
+              id: "p-ariane",
+              name: "Ariane Family",
+              attribution: { source: "epic-fhir", sourceRef: "Patient/p-ariane", fetchedAt: TEST_NOW.toISOString() },
+            },
+            allergies: [],
+            medications: [
+              {
+                id: "m-legacy",
+                name: "Legacy Cached Med 10 mg",
+                codes: [],
+                status: "active",
+                dose: "10 mg",
+                frequency: "1 time(s) per d",
+                attribution: { source: "epic-fhir", sourceRef: "MedicationRequest/m-legacy", fetchedAt: TEST_NOW.toISOString() },
+              },
+            ],
+            conditions: [],
+            immunizations: [],
+            vitals: [],
+            notes: [],
+          },
+          grantedScopes: [],
+          warnings: [],
+        },
+        "ariane",
+      );
+      expect(cache.getAll("ariane").medications[0]?.frequency).toBe("Once daily");
     } finally {
       cache.close();
     }

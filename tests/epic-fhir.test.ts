@@ -2,7 +2,13 @@ import { describe, expect, it } from "vitest";
 import { discoverSmartConfiguration, smartConfigurationUrl } from "../src/adapters/epic-fhir/discovery.js";
 import { FhirClient } from "../src/adapters/epic-fhir/client.js";
 import { EpicFhirAdapter } from "../src/adapters/epic-fhir/adapter.js";
-import { mapDocumentReference, mapMedicationRequest, mapObservation } from "../src/adapters/epic-fhir/mapper.js";
+import {
+  formatFrequency,
+  humanizeMedicationFrequency,
+  mapDocumentReference,
+  mapMedicationRequest,
+  mapObservation,
+} from "../src/adapters/epic-fhir/mapper.js";
 import { EPIC_READ_SCOPES } from "../src/adapters/epic-fhir/scopes.js";
 import type * as F from "../src/adapters/epic-fhir/fhir-types.js";
 import { epicRoutes, FHIR_BASE, fixture, mockFetch, TEST_NOW } from "./helpers.js";
@@ -82,7 +88,7 @@ describe("FhirClient", () => {
 describe("FHIR mappers", () => {
   const at = TEST_NOW.toISOString();
 
-  it("maps MedicationRequest dose/frequency/prescriber", () => {
+  it("maps MedicationRequest dose/frequency/prescriber into natural English", () => {
     const b = fixture<F.Bundle<F.MedicationRequest>>("epic/medication-request-bundle.json");
     const m = mapMedicationRequest(b.entry![0]!.resource!, at);
     expect(m).toMatchObject({
@@ -92,8 +98,17 @@ describe("FHIR mappers", () => {
       route: "Oral",
       prescriber: "Dr. Example Clinician (synthetic)",
     });
-    expect(m.frequency).toMatch(/1 time\(s\) per d/);
+    expect(m.frequency).toBe("Once daily");
     expect(m.attribution).toEqual({ source: "epic-fhir", sourceRef: "MedicationRequest/syn-med-1", fetchedAt: at });
+
+    expect(formatFrequency({ timing: { repeat: { frequency: 2, period: 1, periodUnit: "d" } } })).toBe("Twice daily");
+    expect(formatFrequency({ timing: { repeat: { frequency: 3, period: 1, periodUnit: "d" } } })).toBe("3 times daily");
+    expect(formatFrequency({ timing: { repeat: { frequency: 1, period: 8, periodUnit: "h" } } })).toBe("Every 8 hours");
+    expect(formatFrequency({ timing: { repeat: { frequency: 1, period: 1, periodUnit: "wk" } } })).toBe("Once weekly");
+    expect(formatFrequency({ timing: { repeat: { frequency: 1, period: 2, periodUnit: "wk" } } })).toBe("Every 2 weeks");
+    expect(humanizeMedicationFrequency("1 time(s) per d")).toBe("Once daily");
+    expect(humanizeMedicationFrequency("2 time(s) per wk")).toBe("Twice weekly");
+    expect(humanizeMedicationFrequency("1 time(s) per 8 h")).toBe("Every 8 hours");
   });
 
   it("maps blood pressure components via LOINC", () => {

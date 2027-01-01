@@ -881,8 +881,19 @@ export async function startHttp(ctx: ToolContext, log: Logger, opts: HttpOptions
         } catch (err) {
           if (err instanceof ProfileAccessDeniedError) {
             res.writeHead(403, { "Content-Type": "application/json" }).end(JSON.stringify({ error: err.message }));
+          } else if (err && typeof err === "object" && "issues" in err && Array.isArray((err as { issues: unknown[] }).issues)) {
+            const firstIssue = (err as { issues: Array<{ path?: unknown[]; code?: string }> }).issues[0];
+            const field = Array.isArray(firstIssue?.path) ? String(firstIssue.path[0] ?? "") : "";
+            const friendly =
+              field === "message" && firstIssue?.code === "too_big"
+                ? "Please keep your question under 4,000 characters and try again."
+                : field === "message"
+                  ? "Please enter a question for Marlow."
+                  : "That request couldn't be understood. Please try asking again.";
+            res.writeHead(400, { "Content-Type": "application/json" }).end(JSON.stringify({ error: friendly }));
           } else {
-            res.writeHead(400, { "Content-Type": "application/json" }).end(JSON.stringify({ error: err instanceof Error ? err.message.slice(0, 240) : "Assistant request failed" }));
+            const msg = err instanceof Error ? safeErrorMessage(err).slice(0, 220) : "Sorry, Marlow couldn't check your records right now.";
+            res.writeHead(400, { "Content-Type": "application/json" }).end(JSON.stringify({ error: msg }));
           }
         }
         return;

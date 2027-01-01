@@ -131,15 +131,16 @@ export function renderLoginHtml(opts: LoginRenderOptions = {}): string {
 <link rel="icon" type="image/png" href="/icon.png" />
 <title>ChartBridge — Unlock Your Health Hub</title>
 <style>
+  :root { color-scheme: light; }
   * { box-sizing: border-box; }
   .sr-only { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; border: 0; white-space: nowrap; }
   body {
-    margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px;
+    margin: 0; min-height: 100vh; min-height: 100dvh; display: flex; align-items: center; justify-content: center; padding: 20px;
     font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif;
     color: #1c1917;
     background:
-      radial-gradient(640px circle at 12% 15%, rgba(31, 122, 92, 0.10), transparent 60%),
-      radial-gradient(560px circle at 88% 85%, rgba(217, 72, 72, 0.08), transparent 60%),
+      radial-gradient(640px circle at 12% 15%, rgba(27, 107, 80, 0.10), transparent 60%),
+      radial-gradient(560px circle at 88% 85%, rgba(185, 43, 43, 0.08), transparent 60%),
       #f7f4ef;
   }
   .card {
@@ -153,8 +154,8 @@ export function renderLoginHtml(opts: LoginRenderOptions = {}): string {
     overflow: hidden; border: 1px solid #e7e0d6;
   }
   .logo img { width: 100%; height: 100%; object-fit: cover; display: block; }
-  h1 { margin: 0 0 6px; font-size: 22px; font-weight: 700; letter-spacing: -0.02em; color: #1c1917; }
-  p { margin: 0 0 22px; font-size: 13.5px; color: #57534e; line-height: 1.5; }
+  h1 { margin: 0 0 6px; font-size: 22px; font-weight: 700; letter-spacing: -0.02em; color: #1c1917; text-wrap: balance; }
+  p { margin: 0 0 22px; font-size: 13.5px; color: #4a443e; line-height: 1.5; }
   .google-btn {
     width: 100%; padding: 12px 16px; border-radius: 12px; border: 1px solid #d6cec2;
     background: #ffffff; color: #1c1917; text-decoration: none;
@@ -162,36 +163,36 @@ export function renderLoginHtml(opts: LoginRenderOptions = {}): string {
     transition: background 0.15s, border-color 0.15s, transform 0.1s;
     box-shadow: 0 2px 6px rgba(28, 25, 23, 0.05);
   }
-  .google-btn:hover { background: #faf8f5; border-color: #1f7a5c; }
+  .google-btn:hover { background: #faf8f5; border-color: #1b6b50; }
   .google-btn:active { transform: scale(0.99); }
   .divider {
     display: flex; align-items: center; gap: 10px; margin: 18px 0 14px;
-    color: #6b645c; font-size: 12px; font-weight: 600;
+    color: #524c45; font-size: 12px; font-weight: 600;
   }
   .divider::before, .divider::after { content: ""; flex: 1; height: 1px; background: #ece5db; }
   .token-fallback { margin-top: 18px; border-top: 1px solid #ece5db; padding-top: 14px; }
   .token-fallback summary {
-    cursor: pointer; font-size: 12.5px; color: #57534e; font-weight: 600; list-style: none; text-align: center;
+    cursor: pointer; font-size: 12.5px; color: #4a443e; font-weight: 600; list-style: none; text-align: center;
   }
   .token-fallback summary::-webkit-details-marker { display: none; }
-  .token-fallback summary:hover { color: #1f7a5c; }
+  .token-fallback summary:hover { color: #1b6b50; }
   .token-fallback-body { margin-top: 14px; }
   input {
     width: 100%; padding: 12px 14px; border-radius: 12px; font-size: 16px;
-    border: 1px solid #d6cec2; background: #faf8f5; color: #1c1917;
+    border: 1px solid #bfb5a6; background: #faf8f5; color: #1c1917;
     margin-bottom: 12px; outline: none; transition: border-color 0.2s, box-shadow 0.2s;
   }
-  input:focus-visible { border-color: #1f7a5c; box-shadow: 0 0 0 3px rgba(31, 122, 92, 0.18); }
+  input:focus-visible { border-color: #1b6b50; box-shadow: 0 0 0 3px rgba(27, 107, 80, 0.18); }
   button {
     width: 100%; min-height: 48px; padding: 12px 16px; border-radius: 12px; border: none; cursor: pointer;
-    background: #1f7a5c; color: #ffffff;
+    background: #1b6b50; color: #ffffff;
     font-weight: 700; font-size: 14px; transition: background 0.15s, transform 0.1s;
   }
-  button:hover { background: #19644b; }
+  button:hover { background: #155640; }
   button:active { transform: scale(0.99); }
-  .err { color: #d94848; font-size: 13px; margin-top: 10px; min-height: 16px; }
-  .legal { margin-top: 14px; display: flex; justify-content: center; gap: 14px; font-size: 12px; color: #57534e; }
-  .legal a { color: #1f7a5c; text-decoration: none; font-weight: 600; }
+  .err { color: #b92b2b; font-size: 13px; font-weight: 600; margin-top: 10px; min-height: 16px; }
+  .legal { margin-top: 14px; display: flex; justify-content: center; gap: 14px; font-size: 12px; color: #4a443e; }
+  .legal a { color: #1b6b50; text-decoration: none; font-weight: 600; }
   .legal a:hover { text-decoration: underline; }
 </style>
 </head>
@@ -258,9 +259,10 @@ export function renderAuthErrorHtml(message: string): string {
 <link rel="icon" type="image/png" href="/icon.png" />
 <title>Sign-In Not Permitted — ChartBridge</title>
 <style>
+  :root { color-scheme: light; }
   * { box-sizing: border-box; }
   body {
-    margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px;
+    margin: 0; min-height: 100vh; min-height: 100dvh; display: flex; align-items: center; justify-content: center; padding: 20px;
     font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif;
     color: #1c1917; background: #f7f4ef;
   }
@@ -268,10 +270,10 @@ export function renderAuthErrorHtml(message: string): string {
     width: 100%; max-width: 420px; padding: 32px 28px; border-radius: 22px;
     background: #ffffff; border: 1px solid #e7e0d6; box-shadow: 0 20px 50px rgba(28, 25, 23, 0.08);
   }
-  h1 { margin: 0 0 10px; font-size: 20px; font-weight: 700; color: #d94848; }
-  p { margin: 0 0 20px; font-size: 14px; color: #57534e; line-height: 1.5; }
+  h1 { margin: 0 0 10px; font-size: 20px; font-weight: 700; color: #b92b2b; text-wrap: balance; }
+  p { margin: 0 0 20px; font-size: 14px; color: #4a443e; line-height: 1.5; }
   a.btn {
-    display: inline-block; padding: 10px 16px; border-radius: 12px; background: #1f7a5c;
+    display: inline-block; padding: 10px 16px; border-radius: 12px; background: #1b6b50;
     color: #ffffff; text-decoration: none; font-weight: 700; font-size: 13.5px;
   }
   a.btn:hover { background: #19644b; }
@@ -305,23 +307,25 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
 <title>ChartBridge — Personal Health &amp; AI Hub</title>
 <style>
   :root {
+    color-scheme: light;
     --bg: #f7f4ef;
-    --bg-accent-1: rgba(31, 122, 92, 0.08);
-    --bg-accent-2: rgba(217, 72, 72, 0.06);
+    --bg-accent-1: rgba(27, 107, 80, 0.08);
+    --bg-accent-2: rgba(185, 43, 43, 0.06);
     --surface: #ffffff;
     --surface-2: #f2ede5;
-    --header-bg: rgba(255, 255, 255, 0.88);
+    --header-bg: rgba(255, 255, 255, 0.90);
     --border: #e6dfd4;
-    --border-strong: #d4cab9;
+    --border-strong: #c8bdb0;
     --text: #1c1917;
-    --muted: #524c45;
-    --subtle: #665f57;
-    --sage: #1f7a5c;
-    --sage-soft: rgba(31, 122, 92, 0.11);
-    --coral: #d94848;
-    --coral-soft: rgba(217, 72, 72, 0.10);
-    --amber: #b45309;
-    --moss: #3f6212;
+    --muted: #4a443e;
+    --subtle: #59524b;
+    --sage: #1b6b50;
+    --sage-fill: #1b6b50;
+    --sage-soft: rgba(27, 107, 80, 0.11);
+    --coral: #b92b2b;
+    --coral-soft: rgba(185, 43, 43, 0.10);
+    --amber: #92400e;
+    --moss: #365314;
     --plum: #6d4cb3;
     --jade: #0f766e;
     --ring-track: #ebe4d9;
@@ -331,33 +335,40 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
     --radius: 18px;
   }
   [data-theme="dark"] {
+    color-scheme: dark;
     --bg: #141210;
-    --bg-accent-1: rgba(46, 155, 116, 0.10);
-    --bg-accent-2: rgba(232, 93, 93, 0.08);
+    --bg-accent-1: rgba(76, 195, 150, 0.10);
+    --bg-accent-2: rgba(255, 133, 133, 0.08);
     --surface: #1e1b18;
     --surface-2: #282420;
-    --header-bg: rgba(26, 23, 20, 0.86);
+    --header-bg: rgba(26, 23, 20, 0.88);
     --border: #332d27;
-    --border-strong: #473f37;
+    --border-strong: #574e45;
     --text: #f5f0e8;
-    --muted: #c8c0b4;
-    --subtle: #a89f93;
-    --sage: #34a87e;
-    --sage-soft: rgba(52, 168, 126, 0.16);
-    --coral: #f06565;
-    --coral-soft: rgba(240, 101, 101, 0.14);
-    --amber: #f59e0b;
-    --moss: #84cc16;
-    --plum: #a78bfa;
+    --muted: #d1c9bd;
+    --subtle: #b5aca0;
+    --sage: #4cc396;
+    --sage-fill: #1b6b50;
+    --sage-soft: rgba(76, 195, 150, 0.16);
+    --coral: #ff8585;
+    --coral-soft: rgba(255, 133, 133, 0.14);
+    --amber: #fbbf24;
+    --moss: #a3e635;
+    --plum: #c4b5fd;
     --jade: #2dd4bf;
     --ring-track: #332d27;
     --shadow: 0 12px 32px rgba(0, 0, 0, 0.38);
     --code-bg: #110f0d;
     --code-text: #e8e0d5;
   }
+  html {
+    scroll-padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+  }
   * { box-sizing: border-box; }
+  h1, h2, h3 { text-wrap: balance; }
   body {
-    margin: 0; min-height: 100vh; color: var(--text); line-height: 1.5;
+    margin: 0; min-height: 100vh; min-height: 100dvh; color: var(--text); line-height: 1.5;
+    overflow-wrap: break-word;
     font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif;
     background:
       radial-gradient(880px circle at 6% 0%, var(--bg-accent-1), transparent 55%),
@@ -366,7 +377,7 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
     transition: background-color 0.2s, color 0.2s;
   }
   .num { font-variant-numeric: tabular-nums; }
-  .wrap { max-width: 1200px; margin: 0 auto; padding: 20px 20px 118px; }
+  .wrap { max-width: 1200px; margin: 0 auto; padding: 20px 20px calc(120px + env(safe-area-inset-bottom, 0px)); }
 
   /* Sticky warm header */
   header {
@@ -401,9 +412,9 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
   button:hover { border-color: var(--sage); background: var(--surface-2); }
   button:active { transform: scale(0.98); }
   button.primary {
-    background: var(--sage); border-color: var(--sage); color: #ffffff;
+    background: var(--sage-fill); border-color: var(--sage-fill); color: #ffffff;
   }
-  button.primary:hover { filter: brightness(1.08); background: var(--sage); }
+  button.primary:hover { filter: brightness(1.08); background: var(--sage-fill); }
   button:disabled { opacity: 0.55; cursor: wait; }
   .toast { font-size: 12px; color: var(--sage); font-weight: 600; }
   .profile-switcher {
@@ -416,9 +427,9 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
   }
   .profile-btn:hover { color: var(--text); background: var(--surface); border-color: transparent; }
   .profile-btn.active {
-    background: var(--sage); color: #ffffff; border-color: var(--sage);
+    background: var(--sage-fill); color: #ffffff; border-color: var(--sage-fill);
   }
-  .profile-btn.active:hover { background: var(--sage); color: #ffffff; }
+  .profile-btn.active:hover { background: var(--sage-fill); color: #ffffff; }
 
   /* Segmented navigation */
   .tabs {
@@ -590,7 +601,7 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
     background: var(--surface-2); border: 1px solid var(--border); border-radius: 15px; padding: 18px;
   }
   .step-num {
-    width: 28px; height: 28px; border-radius: 999px; background: var(--sage); color: #fff;
+    width: 28px; height: 28px; border-radius: 999px; background: var(--sage-fill); color: #fff;
     display: inline-flex; align-items: center; justify-content: center; font-weight: 800; font-size: 13px; margin-bottom: 10px;
   }
   .step-card h4 { margin: 0 0 6px; font-size: 15px; }
@@ -611,15 +622,15 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
   .prompt-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
   .prompt-chip {
     font-size: 12.5px; padding: 7px 13px; border-radius: 999px;
-    background: var(--sage-soft); border: 1px solid rgba(31, 122, 92, 0.28); color: var(--sage); font-weight: 500;
+    background: var(--sage-soft); border: 1px solid rgba(27, 107, 80, 0.28); color: var(--sage); font-weight: 600;
   }
   .empty { color: var(--muted); font-size: 13px; padding: 12px 0; }
   .hidden { display: none; }
   .clickable { cursor: pointer; }
   .clickable:hover { border-color: var(--sage); }
-  .inspect-hint { font-size: 11px; color: var(--sage); font-weight: 600; opacity: 0.85; }
+  .inspect-hint { font-size: 11.5px; color: var(--sage); font-weight: 600; }
   dialog.detail-dialog {
-    width: min(780px, calc(100vw - 32px)); max-width: 780px; max-height: 88vh;
+    width: min(780px, calc(100vw - 32px)); max-width: 780px; max-height: 88vh; max-height: 88dvh;
     margin: auto; padding: 0; color: var(--text);
     background: var(--surface); border: 1px solid var(--border-strong); border-radius: 22px;
     box-shadow: 0 24px 60px rgba(0, 0, 0, 0.42);
@@ -666,10 +677,10 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
     position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
     overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
   }
-  @media (min-width: 1280px) {
+  @media (min-width: 980px) {
     body.marlow-open .wrap {
       max-width: 1580px;
-      padding-right: 424px;
+      padding-right: 420px;
       transition: padding-right 0.22s ease;
     }
   }
@@ -686,7 +697,7 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
   .marlow-launcher:hover {
     border-color: var(--sage);
     transform: translateY(-2px);
-    box-shadow: 0 16px 36px rgba(31, 122, 92, 0.18);
+    box-shadow: 0 16px 36px rgba(27, 107, 80, 0.18);
   }
   .marlow-launcher:focus-visible { outline: 2px solid var(--sage); outline-offset: 3px; }
   .marlow-launcher.hidden { display: none; }
@@ -725,11 +736,12 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
 
   .marlow-drawer {
     position: fixed; top: 12px; right: 12px; bottom: 12px; width: min(396px, calc(100vw - 24px)); z-index: 30;
+    max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px);
     display: flex; flex-direction: column;
     background: var(--surface); color: var(--text);
     border: 1px solid var(--border-strong); border-radius: 22px;
     box-shadow: 0 20px 54px rgba(15, 13, 11, 0.20);
-    overflow-x: hidden; overflow-y: auto;
+    overflow: hidden;
   }
   .marlow-drawer.hidden { display: none; }
   .marlow-head {
@@ -758,23 +770,23 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
     background: var(--surface); border: 1px solid var(--border); color: var(--muted); cursor: pointer;
   }
   .marlow-prof-pill.active {
-    background: var(--sage); border-color: var(--sage); color: #ffffff;
+    background: var(--sage-fill); border-color: var(--sage-fill); color: #ffffff;
   }
 
   .marlow-messages {
-    flex: 1 1 auto; min-height: 120px; overflow-y: auto; overscroll-behavior: contain;
+    flex: 1 1 0%; min-height: 80px; overflow-y: auto; overscroll-behavior: contain;
     padding: 14px 15px; display: flex; flex-direction: column; gap: 11px;
   }
   .marlow-msg {
     max-width: 92%; padding: 11px 13px; border-radius: 15px;
-    font-size: 13.5px; line-height: 1.52; word-wrap: break-word;
+    font-size: 13.5px; line-height: 1.52; overflow-wrap: break-word;
   }
   .marlow-msg.assistant {
     align-self: flex-start; background: var(--surface-2); border: 1px solid var(--border); color: var(--text);
     border-top-left-radius: 5px;
   }
   .marlow-msg.user {
-    align-self: flex-end; background: var(--sage); color: #ffffff;
+    align-self: flex-end; background: var(--sage-fill); color: #ffffff;
     border-bottom-right-radius: 5px;
   }
   .marlow-msg p { margin: 0 0 7px; }
@@ -800,7 +812,7 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
   .marlow-thinking i:nth-child(3) { animation-delay: 0.36s; }
 
   .marlow-chips {
-    flex-shrink: 0; display: flex; flex-wrap: wrap; gap: 6px; max-height: 84px; overflow-y: auto;
+    flex-shrink: 0; display: flex; flex-wrap: wrap; gap: 6px; max-height: 116px; overflow-y: auto;
     padding: 8px 14px; border-top: 1px solid var(--border); background: var(--surface);
     scrollbar-width: thin;
   }
@@ -817,7 +829,7 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
   }
   .marlow-form { display: flex; align-items: flex-end; gap: 8px; min-width: 0; }
   .marlow-form textarea {
-    flex: 1 1 auto; min-width: 0; min-height: 44px; max-height: 120px; resize: vertical;
+    flex: 1 1 auto; min-width: 0; min-height: 44px; max-height: 112px; resize: vertical;
     padding: 10px 12px; border-radius: 13px; border: 1px solid var(--border-strong);
     background: var(--surface); color: var(--text);
     font-family: inherit; font-size: 16px; line-height: 1.4; outline: none;
@@ -825,7 +837,7 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
   .marlow-form textarea:focus { border-color: var(--sage); box-shadow: 0 0 0 3px var(--sage-soft); }
   .marlow-send-btn {
     flex-shrink: 0; min-width: 60px; min-height: 44px; padding: 10px 14px; border-radius: 13px;
-    background: var(--sage); border: 1px solid var(--sage); color: #ffffff;
+    background: var(--sage-fill); border: 1px solid var(--sage-fill); color: #ffffff;
     font-weight: 700; font-size: 13.5px; cursor: pointer;
   }
   .marlow-send-btn:disabled { opacity: 0.55; cursor: not-allowed; }
@@ -834,25 +846,47 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
   }
   .clickable:focus-visible { outline: 2px solid var(--sage); outline-offset: 2px; }
 
-  /* 200% zoom & compact-height viewports */
-  @media (max-height: 650px) {
+  @media (max-width: 979px) {
+    .marlow-drawer {
+      top: auto; left: 8px; right: 8px; bottom: 8px; width: auto;
+      height: min(74vh, calc(100vh - 16px)); height: min(74dvh, calc(100dvh - 16px));
+      max-height: calc(100vh - 16px); max-height: calc(100dvh - 16px);
+      border-radius: 20px;
+    }
+    .marlow-drawer.expanded {
+      height: min(90vh, calc(100vh - 16px)); height: min(90dvh, calc(100dvh - 16px));
+    }
+    .marlow-size-btn { display: inline-flex; align-items: center; justify-content: center; }
+    .marlow-icon-btn { min-width: 40px; min-height: 40px; padding: 5px 9px; }
+  }
+
+  /* 200% browser zoom & compact-height viewports (keeps >= 190px message thread + 100% visible Ask button) */
+  @media (max-height: 620px), (max-width: 979px) and (max-height: 900px) {
     .marlow-head { padding: 8px 12px; }
-    .marlow-profiles { margin-top: 6px; }
-    .marlow-chips { max-height: 54px; padding: 5px 10px; }
-    .marlow-composer { padding: 7px 10px; }
-    .marlow-form textarea { min-height: 38px; padding: 7px 10px; }
+    .marlow-avatar-sm { width: 30px; height: 30px; }
+    .marlow-title-wrap h2 { font-size: 15px; }
+    .marlow-scope-line { font-size: 11.5px; }
+    .marlow-profiles { margin-top: 6px; gap: 4px; }
+    .marlow-prof-pill { min-height: 26px; padding: 2px 9px; font-size: 11.5px; }
+    .marlow-messages { padding: 10px 12px; gap: 8px; }
+    .marlow-chips {
+      flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; max-height: 40px;
+      padding: 5px 10px; gap: 5px;
+    }
+    .marlow-chip { min-height: 26px; padding: 3px 9px; font-size: 11.5px; }
+    .marlow-composer { padding: 7px 10px calc(7px + env(safe-area-inset-bottom, 0px)); }
+    .marlow-form textarea { min-height: 38px; max-height: 76px; padding: 7px 10px; font-size: 16px; }
     .marlow-send-btn { min-height: 38px; padding: 7px 12px; }
     .marlow-foot { display: none; }
   }
 
-  @media (max-width: 979px) {
+  @media (max-height: 500px) {
     .marlow-drawer {
-      top: auto; left: 8px; right: 8px; bottom: 8px; width: auto; height: 58vh; max-height: calc(100vh - 16px);
-      border-radius: 20px;
+      top: 6px; bottom: 6px; height: auto;
+      max-height: calc(100vh - 12px); max-height: calc(100dvh - 12px);
     }
-    .marlow-drawer.expanded { height: 88vh; }
-    .marlow-size-btn { display: inline-flex; align-items: center; justify-content: center; }
-    .marlow-icon-btn { min-width: 44px; min-height: 44px; }
+    .marlow-avatar-sm { display: none; }
+    .marlow-icon-btn { min-height: 32px; min-width: 32px; padding: 3px 8px; font-size: 12px; }
   }
   .access-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; margin-top: 14px; }
   .access-form { display: flex; flex-direction: column; gap: 10px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 14px; padding: 14px; margin-top: 12px; }
@@ -1286,14 +1320,12 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
             "Wearable sleep and step data are intentionally omitted on this profile to demonstrate source-aware medical chart guidance.";
         } else if (isScopedViewer) {
           banner.innerHTML =
-            "<strong>" + esc(active.label) + " — Google Health wearables not connected yet.</strong> " +
-            "This profile currently shows clinical LiveWell records. Ask the household Master administrator to connect Google Health wearables if desired.";
+            "<strong>" + esc(active.label) + " — Google Health wearables not linked yet.</strong> " +
+            "Showing synced LiveWell medical records. Ask your household administrator if you'd like watch and sleep data connected.";
         } else {
-          const flag = active.isDefault ? "" : " --profile " + esc(active.id);
           banner.innerHTML =
-            "<strong>" + esc(active.label) + " — Google Health wearables not connected.</strong> " +
-            "This profile currently shows clinical chart records only (or run <code>chartbridge-mcp auth google" +
-            flag + "</code> to add sleep &amp; watch metrics).";
+            "<strong>" + esc(active.label) + " — Medical chart profile.</strong> " +
+            "Showing synced LiveWell clinical records for " + esc(active.label) + ". Google Health wearable sleep and step tracking isn't linked to this profile yet.";
         }
         banner.classList.remove("hidden");
       } else {
@@ -1309,14 +1341,12 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
             "Clinical LiveWell chart records are omitted on this demo profile.";
         } else if (isScopedViewer) {
           epicBanner.innerHTML =
-            "<strong>" + esc(active.label) + " — LiveWell medical chart not connected yet.</strong> " +
-            "Ask the household Master administrator to authorize LiveWell access for " + esc(active.label) + ".";
+            "<strong>" + esc(active.label) + " — LiveWell medical chart not linked yet.</strong> " +
+            "Ask your household administrator to connect LiveWell access for " + esc(active.label) + ".";
         } else {
-          const eflag = active.isDefault ? "" : " --profile " + esc(active.id);
           epicBanner.innerHTML =
-            "<strong>" + esc(active.label) + " — Epic / LiveWell medical chart not connected yet.</strong> " +
-            "Authorize LiveWell patient or proxy access (<code>chartbridge-mcp auth epic" +
-            eflag + "</code>) to sync " + esc(active.label) + "'s medications, conditions, and visit notes.";
+            "<strong>" + esc(active.label) + " — LiveWell medical chart not linked yet.</strong> " +
+            "Connect " + esc(active.label) + "'s LiveWell patient or proxy chart to include medications, conditions, allergies, and visit notes.";
         }
         epicBanner.classList.remove("hidden");
       } else {
@@ -2529,17 +2559,27 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
           viewContext: { activeTab: currentActiveTabName(), days: currentDays },
         }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
+        let friendlyErr = "Sorry, I ran into a temporary snag checking your records. Please try again.";
+        if (res.status === 401) {
+          friendlyErr = "Your browser session expired — please refresh and sign in again to continue.";
+        } else if (res.status === 403) {
+          friendlyErr = "This login only has access to its assigned health profile.";
+        } else if (res.status === 429) {
+          friendlyErr = "Too many questions at once — please wait a few seconds and try again.";
+        } else if (data && typeof data.error === "string" && data.error.trim() && data.error.trim()[0] !== "[" && data.error.trim()[0] !== "{") {
+          friendlyErr = data.error.replace(/Run:\\s*chartbridge-mcp[^\\n.]*/gi, "Please reconnect that health source.").trim();
+        }
         marlowThreads[profAtSend].push({
           role: "assistant",
-          content: data && data.error ? "Sorry — " + data.error : "Sorry, I hit a temporary snag reading the cache. Please try again.",
+          content: friendlyErr,
           citations: [],
         });
       } else {
         marlowThreads[profAtSend].push({
           role: "assistant",
-          content: data.reply || "No answer returned.",
+          content: data.reply || "I couldn't find matching records for that question — try phrasing it another way.",
           citations: Array.isArray(data.citations) ? data.citations : [],
         });
       }
@@ -2547,7 +2587,7 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
       if (!err || err.name !== "AbortError") {
         marlowThreads[profAtSend].push({
           role: "assistant",
-          content: "Connection interrupted while checking your records. Try asking again.",
+          content: "Connection interrupted while checking your records. Please try asking again.",
           citations: [],
         });
       }
@@ -2628,44 +2668,45 @@ function renderLegalPage(title: string, subtitle: string, bodyHtml: string, acti
 <link rel="icon" type="image/png" href="/icon.png" />
 <title>${title} — ChartBridge</title>
 <style>
+  :root { color-scheme: light; }
   * { box-sizing: border-box; }
   body {
-    margin: 0; min-height: 100vh; padding: 28px 20px 64px;
+    margin: 0; min-height: 100vh; min-height: 100dvh; padding: 28px 20px 64px;
     font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif;
     color: #1c1917; line-height: 1.6;
     background:
-      radial-gradient(880px circle at 6% 0%, rgba(31, 122, 92, 0.08), transparent 55%),
-      radial-gradient(740px circle at 95% 10%, rgba(217, 72, 72, 0.06), transparent 55%),
+      radial-gradient(880px circle at 6% 0%, rgba(27, 107, 80, 0.08), transparent 55%),
+      radial-gradient(740px circle at 95% 10%, rgba(185, 43, 43, 0.06), transparent 55%),
       #f7f4ef;
   }
   .wrap { max-width: 760px; margin: 0 auto; }
   .header {
     display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
     padding: 14px 18px; border-radius: 18px; margin-bottom: 22px;
-    background: rgba(255, 255, 255, 0.9); border: 1px solid #e6dfd4;
+    background: rgba(255, 255, 255, 0.92); border: 1px solid #e6dfd4;
     box-shadow: 0 8px 28px rgba(28, 25, 23, 0.06);
   }
   .brand { display: flex; align-items: center; gap: 12px; text-decoration: none; color: inherit; }
   .brand-icon { width: 38px; height: 38px; border-radius: 11px; overflow: hidden; border: 1px solid #e6dfd4; flex-shrink: 0; }
   .brand-icon img { width: 100%; height: 100%; object-fit: cover; display: block; }
   .brand-title { font-size: 16px; font-weight: 700; letter-spacing: -0.02em; }
-  .brand-sub { font-size: 12px; color: #6b645c; }
+  .brand-sub { font-size: 12px; color: #524c45; }
   .nav { display: flex; gap: 10px; font-size: 13px; font-weight: 600; }
-  .nav a { color: #6b645c; text-decoration: none; padding: 6px 12px; border-radius: 10px; border: 1px solid transparent; }
+  .nav a { color: #524c45; text-decoration: none; padding: 6px 12px; border-radius: 10px; border: 1px solid transparent; }
   .nav a:hover { color: #1c1917; background: #f2ede5; }
-  .nav a.active { color: #1f7a5c; background: rgba(31, 122, 92, 0.11); border-color: rgba(31, 122, 92, 0.24); }
+  .nav a.active { color: #1b6b50; background: rgba(27, 107, 80, 0.11); border-color: rgba(27, 107, 80, 0.28); }
   .card {
     background: #ffffff; border: 1px solid #e6dfd4; border-radius: 20px;
     padding: 28px 30px; box-shadow: 0 8px 28px rgba(28, 25, 23, 0.06);
   }
-  h1 { margin: 0 0 4px; font-size: 26px; font-weight: 700; letter-spacing: -0.02em; }
-  .subtitle { margin: 0 0 22px; font-size: 13.5px; color: #6b645c; }
-  h2 { margin: 22px 0 8px; font-size: 16px; font-weight: 700; color: #1f7a5c; }
+  h1 { margin: 0 0 4px; font-size: 26px; font-weight: 700; letter-spacing: -0.02em; text-wrap: balance; }
+  .subtitle { margin: 0 0 22px; font-size: 13.5px; color: #524c45; }
+  h2 { margin: 22px 0 8px; font-size: 16px; font-weight: 700; color: #1b6b50; text-wrap: balance; }
   p, ul { margin: 0 0 12px; font-size: 14.5px; color: #292524; }
   ul { padding-left: 20px; }
   li { margin-bottom: 6px; }
-  code { background: #f2ede5; padding: 2px 6px; border-radius: 6px; font-size: 13px; }
-  a { color: #1f7a5c; }
+  code { background: #f2ede5; padding: 2px 6px; border-radius: 6px; font-size: 13px; color: #1c1917; }
+  a { color: #1b6b50; }
 </style>
 </head>
 <body>
@@ -2697,7 +2738,7 @@ function renderLegalPage(title: string, subtitle: string, bodyHtml: string, acti
 export function renderPrivacyHtml(): string {
   return renderLegalPage(
     "Privacy Policy",
-    "Last updated: December 27, 2026 · ChartBridge MCP by Liquid Monks",
+    "Last updated: January 1, 2027 · ChartBridge MCP by Liquid Monks",
     `
     <h2>1. Local-First &amp; Private-Instance Architecture</h2>
     <p>ChartBridge MCP is a personal, read-only health data bridge operated on your own machine or private server. Liquid Monks does not operate a multi-tenant cloud service, does not collect telemetry, and never sells, rents, or shares your health records with third parties or advertisers.</p>
@@ -2712,13 +2753,13 @@ export function renderPrivacyHtml(): string {
     <p>ChartBridge is strictly <strong>read-only</strong> and never modifies, writes, or deletes data in your Epic/MyChart or Google Health accounts.</p>
 
     <h2>3. Storage &amp; Encryption</h2>
-    <p>OAuth tokens and cached health records are stored solely in your private instance's local SQLite cache and encrypted token store, sealed at rest with <strong>AES-256-GCM</strong>. Access to the web dashboard and MCP endpoint is gated by your private access token and/or your allowlisted Google Sign-In session.</p>
+    <p>OAuth tokens and cached health records are stored solely in your private instance's local SQLite cache and encrypted token store, sealed at rest with <strong>AES-256-GCM</strong>. Access to the web dashboard and MCP endpoint is gated by your private access token, household login, and/or allowlisted Google Sign-In session.</p>
 
     <h2>4. AI Client &amp; Optional Built-In Assistant Access</h2>
     <p>Your records are exposed only to AI assistants that you explicitly connect using your private MCP endpoint and access token, or—when you configure your own API key (such as Google Gemini or OpenAI) on your private instance—to the built-in <strong>Marlow</strong> dashboard health guide solely to answer your interactive questions. When an external API key is configured, Marlow sends only the summarized profile metrics and read-only record excerpts needed for your question over HTTPS to that provider; without an external API key configured, Marlow summarizes records locally on your instance with zero external requests. The public <code>/demo</code> sandbox uses 100% fictional, in-memory synthetic data and never accesses real patient records or external AI APIs.</p>
 
     <h2>5. Revocation &amp; Deletion</h2>
-    <p>You can revoke ChartBridge's access at any time from your MyChart / Epic portal or Google Account permissions, or delete all locally stored tokens and cached records with <code>chartbridge-mcp logout all</code>.</p>
+    <p>You can revoke ChartBridge's access at any time from your MyChart / Epic portal or Google Account permissions, or clear all stored tokens and cached records from your private ChartBridge instance whenever you choose.</p>
 
     <h2>6. Contact</h2>
     <p>Questions about this Privacy Policy can be sent to <a href="mailto:dev@liquidmonks.com">dev@liquidmonks.com</a>.</p>
