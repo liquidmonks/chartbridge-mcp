@@ -22,6 +22,7 @@ import type {
 } from "../adapters/types.js";
 import { DEFAULT_PROFILE_ID, normalizeProfileId } from "../profiles.js";
 import { emptyRecords } from "../adapters/types.js";
+import { humanizeMedicationFrequency } from "../adapters/epic-fhir/mapper.js";
 
 export type RecordCategory = "patient" | "allergy" | "medication" | "condition" | "immunization" | "vital" | "note";
 
@@ -321,7 +322,9 @@ export class HealthCache {
     const patients = this.list("patient", undefined, prof);
     out.patient = patients.find((p) => p.attribution.source === "epic-fhir") ?? patients[0];
     out.allergies = this.list("allergy", undefined, prof);
-    out.medications = this.list("medication", undefined, prof);
+    out.medications = this.list("medication", undefined, prof).map((m) =>
+      m.frequency ? { ...m, frequency: humanizeMedicationFrequency(m.frequency) } : m,
+    );
     out.conditions = this.list("condition", undefined, prof);
     out.immunizations = this.list("immunization", undefined, prof);
     out.vitals = this.list("vital", undefined, prof);

@@ -90,12 +90,65 @@ function formatDose(d?: F.Dosage): string | undefined {
   return undefined;
 }
 
-function formatFrequency(d?: F.Dosage): string | undefined {
+const UCUM_PERIOD_UNITS: Record<string, { singular: string; plural: string; adverb?: string }> = {
+  s: { singular: "second", plural: "seconds" },
+  sec: { singular: "second", plural: "seconds" },
+  min: { singular: "minute", plural: "minutes" },
+  h: { singular: "hour", plural: "hours", adverb: "hourly" },
+  hr: { singular: "hour", plural: "hours", adverb: "hourly" },
+  d: { singular: "day", plural: "days", adverb: "daily" },
+  day: { singular: "day", plural: "days", adverb: "daily" },
+  wk: { singular: "week", plural: "weeks", adverb: "weekly" },
+  mo: { singular: "month", plural: "months", adverb: "monthly" },
+  a: { singular: "year", plural: "years", adverb: "yearly" },
+  yr: { singular: "year", plural: "years", adverb: "yearly" },
+};
+
+function formatRepeatSchedule(frequency: number, period: number, rawUnit: string): string {
+  const unitKey = rawUnit.trim().toLowerCase();
+  const unit = UCUM_PERIOD_UNITS[unitKey] ?? {
+    singular: rawUnit.trim(),
+    plural: `${rawUnit.trim()}s`,
+  };
+  if (period === 1) {
+    if (frequency === 1) {
+      if (unit.adverb === "hourly") return "Every hour";
+      if (unit.adverb) return `Once ${unit.adverb}`;
+      return `Once per ${unit.singular}`;
+    }
+    if (frequency === 2 && unit.adverb && unit.adverb !== "hourly") {
+      return `Twice ${unit.adverb}`;
+    }
+    if (unit.adverb && unit.adverb !== "hourly") {
+      return `${frequency} times ${unit.adverb}`;
+    }
+    return `${frequency} times per ${unit.singular}`;
+  }
+  if (frequency === 1) {
+    return `Every ${period} ${unit.plural}`;
+  }
+  return `${frequency} times every ${period} ${unit.plural}`;
+}
+
+/** Normalize legacy cached `"1 time(s) per d"` strings into natural English without requiring a re-sync. */
+export function humanizeMedicationFrequency(freq?: string): string | undefined {
+  if (!freq) return freq;
+  const trimmed = freq.trim();
+  const legacyMatch = /^(\d+)\s+time\(s\)\s+per\s+(?:(\d+(?:\.\d+)?)\s+)?([a-zA-Z]+)$/.exec(trimmed);
+  if (!legacyMatch) return trimmed;
+  const count = Number(legacyMatch[1]);
+  const period = legacyMatch[2] ? Number(legacyMatch[2]) : 1;
+  const unit = legacyMatch[3]!;
+  if (!Number.isFinite(count) || !Number.isFinite(period) || count <= 0 || period <= 0) return trimmed;
+  return formatRepeatSchedule(count, period, unit);
+}
+
+export function formatFrequency(d?: F.Dosage): string | undefined {
   const r = d?.timing?.repeat;
   if (r?.frequency && r.period && r.periodUnit) {
-    return `${r.frequency} time(s) per ${r.period === 1 ? "" : `${r.period} `}${r.periodUnit}`.replace("  ", " ");
+    return formatRepeatSchedule(r.frequency, r.period, r.periodUnit);
   }
-  return conceptText(d?.timing?.code) ?? d?.text;
+  return humanizeMedicationFrequency(conceptText(d?.timing?.code) ?? d?.text);
 }
 
 export function mapMedicationRequest(m: F.MedicationRequest, fetchedAt: string): Medication {

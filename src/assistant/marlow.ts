@@ -141,16 +141,17 @@ export function getAssistantContextSummary(
     };
   });
 
+  const plural = (n: number, singular: string, pluralWord = `${singular}s`) => `${n} ${n === 1 ? singular : pluralWord}`;
   const coverageParts: string[] = [];
   if (dossier.sources.hasEpic) {
     coverageParts.push(
-      `${dossier.clinical.medicationsCounts.active} active medications, ${dossier.clinical.conditionsCounts.active} active conditions, and ${dossier.clinical.visitsCounts.total} visit records from LiveWell`,
+      `${plural(dossier.clinical.medicationsCounts.active, "active medication")}, ${plural(dossier.clinical.conditionsCounts.active, "active condition")}, and ${plural(dossier.clinical.visitsCounts.total, "visit record")} from LiveWell`,
     );
   }
   if (dossier.sources.hasGoogleHealth) {
     const nights = dossier.sleep.windows.d30.nightsCount;
     const workouts = dossier.exerciseAndCardio.workouts.count30d;
-    coverageParts.push(`${nights} recent sleep nights and ${workouts} workouts in the last 30 days from Google Health`);
+    coverageParts.push(`${plural(nights, "recent sleep night")} and ${plural(workouts, "workout")} in the last 30 days from Google Health`);
   }
   const coverageLine =
     coverageParts.length > 0
