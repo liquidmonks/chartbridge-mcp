@@ -99,9 +99,9 @@ const META: Record<VitalListDataType, { type: VitalType; label: string }> = {
 
 const ROLLUP_META: Record<RollupOnlyDataType, { type: VitalType; label: string; unit: string }> = {
   floors: { type: "floors", label: "Floors climbed", unit: "floors" },
-  "total-calories": { type: "calories", label: "Total calories", unit: "kcal" },
+  "total-calories": { type: "calories", label: "Total calories", unit: "calories" },
   "active-minutes": { type: "active-minutes", label: "Active minutes", unit: "min" },
-  "calories-in-heart-rate-zone": { type: "heart-rate-zone", label: "Calories in HR zones", unit: "kcal" },
+  "calories-in-heart-rate-zone": { type: "heart-rate-zone", label: "Calories in HR zones", unit: "calories" },
   "time-in-heart-rate-zone": { type: "heart-rate-zone", label: "Time in HR zones", unit: "min" },
 };
 
@@ -139,8 +139,8 @@ export function mapDataPoint(dataType: VitalListDataType, dp: DataPoint, fetched
       break;
     case "weight": {
       const grams = num(payload, "weightGrams");
-      value = grams === undefined ? undefined : Math.round((grams / 1000) * 100) / 100;
-      unit = "kg";
+      value = grams === undefined ? undefined : Math.round((grams / 1000) * 2.20462262185 * 10) / 10;
+      unit = "lbs";
       effectiveDate = sampleTime(payload);
       break;
     }
@@ -368,8 +368,11 @@ export function mapDataPoint(dataType: VitalListDataType, dp: DataPoint, fetched
       const iv = interval(payload);
       const millimeters = num(payload, "millimeters");
       const meters = num(payload, "meters") ?? (millimeters !== undefined ? millimeters / 1000 : undefined);
-      value = meters === undefined ? undefined : Math.round(meters * 10) / 10;
-      unit = "m";
+      if (meters !== undefined) {
+        const miles = meters / 1609.344;
+        value = miles >= 10 ? Math.round(miles * 10) / 10 : Math.round(miles * 100) / 100;
+      }
+      unit = "miles";
       effectiveDate = iv.start;
       effectiveEnd = iv.end;
       break;
@@ -391,6 +394,13 @@ export function mapDataPoint(dataType: VitalListDataType, dp: DataPoint, fetched
       const ms = isObj(payload.metricsSummary) ? payload.metricsSummary : undefined;
       if (ms || exerciseType) {
         const distMm = ms ? num(ms, "distanceMillimeters") : undefined;
+        const distMeters = distMm !== undefined ? distMm / 1000 : ms ? num(ms, "distanceMeters") : undefined;
+        const distMiles =
+          distMeters !== undefined
+            ? distMeters / 1609.344 >= 10
+              ? Math.round((distMeters / 1609.344) * 10) / 10
+              : Math.round((distMeters / 1609.344) * 100) / 100
+            : undefined;
         details = {
           exerciseType: exerciseType ?? "WORKOUT",
           sourceDevice: sourceDevice(dp),
@@ -399,7 +409,7 @@ export function mapDataPoint(dataType: VitalListDataType, dp: DataPoint, fetched
           activeMinutes: value,
           caloriesKcal: ms ? num(ms, "caloriesKcal", "calories") : undefined,
           steps: ms ? num(ms, "steps") : undefined,
-          distanceMeters: distMm !== undefined ? Math.round((distMm / 1000) * 10) / 10 : ms ? num(ms, "distanceMeters") : undefined,
+          distanceMiles: distMiles,
           avgHeartRate: ms ? num(ms, "averageHeartRateBeatsPerMinute", "avgHeartRate") : undefined,
           maxHeartRate: ms ? num(ms, "maxHeartRateBeatsPerMinute", "maxHeartRate") : undefined,
           activeZoneMinutes: ms ? num(ms, "activeZoneMinutes") : undefined,

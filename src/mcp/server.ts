@@ -106,11 +106,16 @@ export function createMcpServer(ctx: ToolContext, log?: Logger): McpServer {
     );
   }
 
+  const VOICE_AND_UNITS_RULE =
+    " Speak warmly and naturally like a kind family doctor explaining things simply enough for a 5-year-old to understand, so every sentence sounds friendly if read out loud. " +
+    "Always use US / English units only (pounds, miles, feet and inches, degrees Fahrenheit, calories—never metric kg, km, m, cm, °C, or kcal), " +
+    "and spell out durations and wake-ups conversationally (for example, 'slept for 8 hours and 19 minutes' and 'woke up twice'—never telemetry shorthand like 'Awake: 72 (13%)' or '2x').";
+
   server.registerPrompt(
     "summarize_chart",
     {
       title: "Summarize my health chart",
-      description: "Plain-English summary of allergies, conditions, active medications, recent visit notes, and Google Health trends.",
+      description: "Warm, plain-English doctor summary of allergies, conditions, active medications, recent visit notes, and Google Health trends in US units.",
     },
     () => ({
       messages: [
@@ -120,9 +125,10 @@ export function createMcpServer(ctx: ToolContext, log?: Logger): McpServer {
             type: "text" as const,
             text:
               "Use the ChartBridge MCP tools (`get_patient_summary`, `list_conditions`, `list_medications`, `get_google_health_overview`, and `get_visit_notes`) " +
-              "to create a clear, plain-English summary of my health chart. Group by: (1) Allergies & key safety flags, (2) Active conditions, " +
-              "(3) Active medications with doses, (4) Recent Google Health activity/vitals trends, and (5) Recent visit notes. Cite dates and sources, " +
-              "and remind me to verify any medical decisions with my clinician.",
+              "to create a warm, everyday-English summary of my health chart. Group by: (1) Allergies & key safety flags, (2) Active conditions, " +
+              "(3) Active medications with doses, (4) Recent Google Health activity/vitals stories, and (5) Recent visit notes. Cite dates and sources, " +
+              "and remind me to verify any medical decisions with my clinician." +
+              VOICE_AND_UNITS_RULE,
           },
         },
       ],
@@ -133,7 +139,7 @@ export function createMcpServer(ctx: ToolContext, log?: Logger): McpServer {
     "explain_medications_and_conditions",
     {
       title: "Explain my medications & conditions",
-      description: "Plain-English explanation of active medications, doses, conditions, and smart questions to ask a doctor.",
+      description: "Friendly, kid-simple plain-English explanation of active medications, doses, conditions, and smart questions to ask a doctor.",
     },
     () => ({
       messages: [
@@ -143,8 +149,9 @@ export function createMcpServer(ctx: ToolContext, log?: Logger): McpServer {
             type: "text" as const,
             text:
               "Call `list_medications` (status: active), `list_conditions` (clinicalStatus: active), and `get_patient_summary`. " +
-              "Explain each medication and condition in everyday plain English—what it is generally used for, how they relate to each other if applicable, " +
-              "and 3–5 helpful questions I could ask my doctor or pharmacist. Do not tell me to stop or change any medication on my own.",
+              "Explain each medication and condition in warm, everyday English—what job each medicine does in the body, how they fit together, " +
+              "and 3–5 helpful questions I could ask my doctor or pharmacist. Do not tell me to stop or change any medication on my own." +
+              VOICE_AND_UNITS_RULE,
           },
         },
       ],
@@ -155,7 +162,7 @@ export function createMcpServer(ctx: ToolContext, log?: Logger): McpServer {
     "review_google_health_trends",
     {
       title: "Review my Google Health trends",
-      description: "Plain-English breakdown of recent steps, heart rate, resting HR, sleep, SpO2, weight, calories, active minutes, floors, and workouts.",
+      description: "Conversational US-unit breakdown of recent steps, heart rate, resting heart rate, sleep, oxygen, weight in pounds, calories, miles, active minutes, stairs, and workouts.",
       argsSchema: {
         days: z.string().optional().describe("Lookback window in days (e.g. 7, 30, 90)."),
       },
@@ -170,8 +177,9 @@ export function createMcpServer(ctx: ToolContext, log?: Logger): McpServer {
               type: "text" as const,
               text:
                 `Call \`get_google_health_overview\` with \`days: ${Math.min(Math.max(days, 1), 365)}\`. ` +
-                "Summarize my recent trends across every available metric (steps, heart rate, resting heart rate, sleep, oxygen saturation, weight, " +
-                "active minutes, calories, floors, workouts). Highlight steady patterns, notable highs/lows, and practical observations in plain English.",
+                "Tell me the story of my recent health habits across every available measurement (steps, distance in miles, heartbeats, resting heart rate, sleep, blood oxygen, weight in pounds, " +
+                "active time, calories, stairs climbed, and workouts). Highlight steady rhythms and helpful observations in warm, conversational English." +
+                VOICE_AND_UNITS_RULE,
             },
           },
         ],
@@ -183,7 +191,7 @@ export function createMcpServer(ctx: ToolContext, log?: Logger): McpServer {
     "prepare_doctor_visit",
     {
       title: "Prepare for my next doctor visit",
-      description: "Structured pre-visit brief combining Epic/LiveWell records and Google Health trends with suggested clinician questions.",
+      description: "Friendly one-page pre-visit summary combining Epic/LiveWell records and Google Health stories in US units with 5 questions for your doctor.",
       argsSchema: {
         focus: z.string().optional().describe("Optional focus topic for the appointment (e.g. blood pressure, sleep, annual physical)."),
       },
@@ -196,9 +204,10 @@ export function createMcpServer(ctx: ToolContext, log?: Logger): McpServer {
             type: "text" as const,
             text:
               "Call `get_patient_summary`, `list_conditions`, `list_medications`, `get_google_health_overview`, and `get_visit_notes`. " +
-              `Prepare a concise, one-page pre-visit brief for my upcoming doctor's appointment${args.focus ? ` focused on: ${args.focus}` : ""}. ` +
-              "Include: current active conditions & medications, recent wearable/vital trends, items from recent visit notes that may need follow-up, " +
-              "and 5 concrete questions to ask my doctor.",
+              `Prepare a friendly, easy-to-read one-page summary for my upcoming doctor's appointment${args.focus ? ` focused on: ${args.focus}` : ""}. ` +
+              "Include: current active conditions & medications, recent watch/vital trends in US units, items from recent visit notes to follow up on, " +
+              "and 5 clear questions to ask my doctor." +
+              VOICE_AND_UNITS_RULE,
           },
         },
       ],

@@ -57,8 +57,8 @@ describe("Google Calendar Daily Health Brief (CB-006 Option 2)", () => {
     expect(brief.nextDateYmd).toBe("2026-12-16");
     expect(brief.summary).toContain("ChartBridge Health Brief:");
     expect(brief.summary).toContain("Sleep");
-    expect(brief.description).toContain("Sleep:");
-    expect(brief.description).toContain("Resting HR:");
+    expect(brief.description).toContain("Sleep: You slept for");
+    expect(brief.description).toContain("While resting quietly, your heart beat");
     expect(brief.description).toContain("wearable summary only; private, non-shared");
 
     // Must NEVER leak clinical/Epic medications, conditions, allergies, or notes into Google Calendar.

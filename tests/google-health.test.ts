@@ -122,11 +122,11 @@ describe("GoogleHealthAdapter", () => {
     expect(byType["heart-rate"]?.map((v) => v.value).sort()).toEqual([61, 74]);
     expect(byType["resting-heart-rate"]?.[0]).toMatchObject({ value: 58, effectiveDate: "2026-12-13" });
     expect(byType.spo2?.[0]?.value).toBe(97.5);
-    expect(byType.weight?.[0]).toMatchObject({ value: 72.3, unit: "kg" });
+    expect(byType.weight?.[0]).toMatchObject({ value: 159.4, unit: "lbs" });
     expect(byType.sleep?.[0]).toMatchObject({ value: 450, unit: "min" });
     expect(byType.steps).toHaveLength(1); // unknown shape skipped
     expect(byType.steps?.[0]?.value).toBe(8421);
-    expect(byType.calories?.[0]).toMatchObject({ value: 2240, unit: "kcal", effectiveDate: "2026-12-13" });
+    expect(byType.calories?.[0]).toMatchObject({ value: 2240, unit: "calories", effectiveDate: "2026-12-13" });
     expect(byType["active-minutes"]?.[0]).toMatchObject({ value: 38, unit: "min" });
     expect(byType.floors?.[0]).toMatchObject({ value: 11, unit: "floors" });
     expect(records.vitals.every((v) => v.attribution.source === "google-health")).toBe(true);

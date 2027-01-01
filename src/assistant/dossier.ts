@@ -11,6 +11,7 @@ import type { Medication, NormalizedRecords, Vital } from "../adapters/types.js"
 import { formatDateYmd } from "../calendar/brief.js";
 import type { ToolContext } from "../mcp/tools.js";
 import { DEFAULT_PROFILE_ID, mergeProfiles, normalizeProfileId, type ProfileDefinition } from "../profiles.js";
+import { normalizeVitalToEnglishUnits, speakHeightFromInches } from "../units-and-prose.js";
 
 export interface QuickPromptChip {
   label: string;
@@ -286,6 +287,7 @@ function summarizeClinicalVitals(records: NormalizedRecords, nowMs: number) {
   const cutoff12m = nowMs - 365 * 86_400_000;
   const epicVitals = records.vitals
     .filter((v) => v.attribution.source === "epic-fhir" && v.effectiveDate)
+    .map((v) => normalizeVitalToEnglishUnits(v))
     .sort((a, b) => Date.parse(b.effectiveDate) - Date.parse(a.effectiveDate));
 
   const byType = new Map<string, Vital[]>();
@@ -303,16 +305,31 @@ function summarizeClinicalVitals(records: NormalizedRecords, nowMs: number) {
       if (v.type === "blood-pressure" && v.components?.length) {
         const sys = v.components.find((c) => /systolic/i.test(c.label))?.value;
         const dia = v.components.find((c) => /diastolic/i.test(c.label))?.value;
-        if (sys !== undefined && dia !== undefined) return `${Math.round(sys)}/${Math.round(dia)} mmHg`;
+        if (sys !== undefined && dia !== undefined) return `${Math.round(sys)} over ${Math.round(dia)}`;
       }
-      if (v.value !== undefined) return `${round1(v.value)}${v.unit ? ` ${v.unit}` : ""}`;
+      if (v.value !== undefined) {
+        if (v.type === "height") return speakHeightFromInches(v.value);
+        if (v.type === "weight") return `${round1(v.value)} pounds`;
+        if (v.type === "body-temperature") return `${round1(v.value)} °F`;
+        if (v.type === "heart-rate") return `${Math.round(v.value)} beats per minute`;
+        if (v.type === "respiratory-rate") return `${round1(v.value)} breaths per minute`;
+        return `${round1(v.value)}${v.unit ? ` ${v.unit}` : ""}`;
+      }
       return "recorded";
     };
     const in12m = list.filter((v) => Date.parse(v.effectiveDate) >= cutoff12m);
     const scalarVals = in12m.map((v) => v.value).filter((x): x is number => typeof x === "number");
     let range12m: string | undefined;
     if (scalarVals.length >= 2) {
-      range12m = `${round1(Math.min(...scalarVals))}–${round1(Math.max(...scalarVals))}${latest.unit ? ` ${latest.unit}` : ""}`;
+      const lo = round1(Math.min(...scalarVals));
+      const hi = round1(Math.max(...scalarVals));
+      if (latest.type === "height") {
+        range12m = `${speakHeightFromInches(lo)} to ${speakHeightFromInches(hi)}`;
+      } else if (latest.type === "weight") {
+        range12m = `${lo} to ${hi} pounds`;
+      } else {
+        range12m = `${lo} to ${hi}${latest.unit ? ` ${latest.unit}` : ""}`;
+      }
     }
     out.push({
       label: latest.label,
@@ -477,6 +494,7 @@ export function buildProfileDossier(
     .sort((a, b) => Date.parse(b.effectiveDate) - Date.parse(a.effectiveDate));
   const weightRows = [...googleVitals, ...records.vitals.filter((v) => v.attribution.source === "epic-fhir")]
     .filter((v) => v.type === "weight" && typeof v.value === "number")
+    .map((v) => normalizeVitalToEnglishUnits(v))
     .sort((a, b) => Date.parse(b.effectiveDate) - Date.parse(a.effectiveDate));
 
   // --- Cross-Domain Timing Associations (sample-counted, strictly non-causal) ---
@@ -497,9 +515,14 @@ export function buildProfileDossier(
     const shortAvg = mean(shortSleepRhr)!;
     const fullAvg = mean(fullSleepRhr)!;
     const diff = round1(shortAvg - fullAvg);
+    const dirWord =
+      Math.abs(diff) < 0.5
+        ? "stayed right around the same pace"
+        : diff > 0
+          ? `beat about ${Math.abs(diff)} beats per minute faster`
+          : `beat about ${Math.abs(diff)} beats per minute slower`;
     patterns.push(
-      `Sleep vs next-day resting HR (${shortSleepRhr.length + fullSleepRhr.length} paired nights in 90d): ` +
-        `mean RHR was ${shortAvg} bpm after <6.5h sleep (n=${shortSleepRhr.length}) vs ${fullAvg} bpm after >=7h sleep (n=${fullSleepRhr.length}, delta ${diff >= 0 ? "+" : ""}${diff} bpm; observational association, not causation).`,
+      `After shorter nights of sleep (under 6 and a half hours, ${shortSleepRhr.length} nights), your resting heart ${dirWord} the next day (${shortAvg} beats per minute) compared with nights when you slept 7 hours or more (${fullAvg} beats per minute across ${fullSleepRhr.length} nights). This is simply a pattern we noticed side by side, not proof that one caused the other.`,
     );
   }
 
@@ -519,14 +542,13 @@ export function buildProfileDossier(
   }
   if (activeDaySleepEff.length >= 3 && restDaySleepEff.length >= 3) {
     patterns.push(
-      `Movement/workout days vs subsequent sleep (${activeDaySleepEff.length + restDaySleepEff.length} nights in 90d): ` +
-        `mean sleep efficiency was ${mean(activeDaySleepEff)}% after workout/9k+ step days (n=${activeDaySleepEff.length}) vs ${mean(restDaySleepEff)}% on lighter days (n=${restDaySleepEff.length}).`,
+      `On nights after big movement days (a workout or 9,000+ steps, ${activeDaySleepEff.length} nights), you spent about ${mean(activeDaySleepEff)}% of your bed time asleep, compared with ${mean(restDaySleepEff)}% after quieter days (${restDaySleepEff.length} nights).`,
     );
   }
 
   if (recentMedChanges.length > 0 && hasGoogleHealth) {
     const names = recentMedChanges.slice(0, 3).map((m) => `${m.name} (${m.status}, ${m.authoredOn})`).join("; ");
-    patterns.push(`Recent 180-day medication timeline markers (for date alignment only, never causal inference): ${names}.`);
+    patterns.push(`Recent medicine updates on your calendar over the last 6 months (helpful for matching dates, not for guessing side effects): ${names}.`);
   }
 
   return {
@@ -612,12 +634,14 @@ export function buildProfileDossier(
       recentNights: allNights.slice(0, 10).map(({ date, v }) => {
         const det = (v.details ?? {}) as Record<string, unknown>;
         const st = (det.stageMinutes ?? {}) as Record<string, number>;
+        const deepVal = typeof st.deep === "number" ? st.deep : typeof st.DEEP === "number" ? st.DEEP : undefined;
+        const remVal = typeof st.rem === "number" ? st.rem : typeof st.REM === "number" ? st.REM : undefined;
         return {
           date,
           minutesAsleep: Math.round(v.value ?? 0),
           efficiencyPct: typeof det.sleepEfficiencyPercent === "number" ? det.sleepEfficiencyPercent : undefined,
-          deepMinutes: typeof st.DEEP === "number" ? st.DEEP : undefined,
-          remMinutes: typeof st.REM === "number" ? st.REM : undefined,
+          deepMinutes: deepVal,
+          remMinutes: remVal,
           latencyMinutes: typeof det.minutesToFallAsleep === "number" ? det.minutesToFallAsleep : undefined,
           awakenings: typeof det.fullAwakeningsCount === "number" ? det.fullAwakeningsCount : undefined,
         };
@@ -647,13 +671,25 @@ export function buildProfileDossier(
         byActivity30d,
         recentSessions: workoutsAll.slice(0, 12).map(({ date, v }) => {
           const det = (v.details ?? {}) as Record<string, unknown>;
+          const avgHrVal =
+            typeof det.avgHeartRate === "number"
+              ? det.avgHeartRate
+              : typeof det.averageHeartRateBpm === "number"
+                ? det.averageHeartRateBpm
+                : undefined;
+          const maxHrVal =
+            typeof det.maxHeartRate === "number"
+              ? det.maxHeartRate
+              : typeof det.maxHeartRateBpm === "number"
+                ? det.maxHeartRateBpm
+                : undefined;
           return {
             date,
             activity: v.label || "Workout",
             minutes: Math.round(v.value ?? 0),
             calories: typeof det.caloriesKcal === "number" ? Math.round(det.caloriesKcal) : undefined,
-            avgHr: typeof det.averageHeartRateBpm === "number" ? Math.round(det.averageHeartRateBpm) : undefined,
-            maxHr: typeof det.maxHeartRateBpm === "number" ? Math.round(det.maxHeartRateBpm) : undefined,
+            avgHr: avgHrVal !== undefined ? Math.round(avgHrVal) : undefined,
+            maxHr: maxHrVal !== undefined ? Math.round(maxHrVal) : undefined,
           };
         }),
       },
@@ -669,7 +705,7 @@ export function buildProfileDossier(
         latestWeight: weightRows[0]
           ? {
               value: round1(weightRows[0].value!),
-              unit: weightRows[0].unit ?? "lb",
+              unit: weightRows[0].unit ?? "lbs",
               date: weightRows[0].effectiveDate.slice(0, 10),
             }
           : null,

@@ -13,6 +13,7 @@ import type { FetchLike } from "../auth/oauth.js";
 import type { Vital } from "../adapters/types.js";
 import { DEFAULT_PROFILE_ID, normalizeProfileId } from "../profiles.js";
 import type { HealthCache } from "../storage/db.js";
+import { speakMinutes, speakTimes } from "../units-and-prose.js";
 
 export const GOOGLE_CALENDAR_BRIEF_SCOPE = "https://www.googleapis.com/auth/calendar.events";
 export const GOOGLE_CALENDAR_API_BASE = "https://www.googleapis.com/calendar/v3";
@@ -60,8 +61,8 @@ function fmtHoursMin(minutes: number): string {
   const rounded = Math.max(0, Math.round(minutes));
   const h = Math.floor(rounded / 60);
   const m = rounded % 60;
-  if (h === 0) return `${m}m`;
-  return m === 0 ? `${h}h` : `${h}h ${m}m`;
+  if (h === 0) return `${m} min`;
+  return m === 0 ? `${h} hr` : `${h} hr ${m} min`;
 }
 
 function sortNewest(vitals: Vital[]): Vital[] {
@@ -113,53 +114,67 @@ export function buildDailyHealthBrief(
 
   if (latestSleep && latestSleep.value !== undefined) {
     const det = latestSleep.details ?? {};
-    const asleepStr = fmtHoursMin(latestSleep.value);
+    const asleepCompact = fmtHoursMin(latestSleep.value);
+    const asleepSpoken = speakMinutes(latestSleep.value);
     const eff = typeof det.sleepEfficiencyPercent === "number" ? det.sleepEfficiencyPercent : undefined;
-    titleParts.push(`Sleep ${asleepStr}${eff !== undefined ? ` (${eff}%)` : ""}`);
+    titleParts.push(`Sleep ${asleepCompact}${eff !== undefined ? ` (${eff}% asleep)` : ""}`);
 
     const stageMin = (det.stageMinutes as Record<string, number> | undefined) ?? {};
-    const sleepBits = [`Sleep: ${asleepStr} asleep`];
-    if (eff !== undefined) sleepBits.push(`${eff}% efficiency`);
-    if (typeof det.minutesInBed === "number") sleepBits.push(`${fmtHoursMin(det.minutesInBed)} in bed`);
-    if (stageMin.deep || stageMin.rem || stageMin.light) {
-      sleepBits.push(
-        `Deep ${fmtHoursMin(stageMin.deep ?? 0)}, REM ${fmtHoursMin(stageMin.rem ?? 0)}, Light ${fmtHoursMin(stageMin.light ?? 0)}`,
-      );
+    const deep = stageMin.deep ?? stageMin.DEEP ?? 0;
+    const rem = stageMin.rem ?? stageMin.REM ?? 0;
+    const light = stageMin.light ?? stageMin.LIGHT ?? 0;
+    let sleepSentence = `Sleep: You slept for ${asleepSpoken}`;
+    if (typeof det.minutesInBed === "number") {
+      sleepSentence += ` out of ${speakMinutes(det.minutesInBed)} in bed`;
+    }
+    if (eff !== undefined) {
+      sleepSentence += ` (${eff}% of your bed time fast asleep)`;
+    }
+    sleepSentence += ".";
+    if (deep || rem || light) {
+      sleepSentence += ` Your body got ${speakMinutes(deep)} of deep recharging sleep, ${speakMinutes(rem)} of dreaming sleep, and ${speakMinutes(light)} of cozy light sleep.`;
     }
     const fullAwake = typeof det.fullAwakeningsCount === "number" ? det.fullAwakeningsCount : typeof det.awakeCount === "number" ? det.awakeCount : undefined;
-    const shortAwake = typeof det.shortAwakeningsCount === "number" ? det.shortAwakeningsCount : undefined;
     if (fullAwake !== undefined) {
-      sleepBits.push(`${fullAwake} full awakening${fullAwake === 1 ? "" : "s"}${shortAwake ? `, ${shortAwake} short` : ""}`);
+      sleepSentence += fullAwake === 0
+        ? " You slept right through without waking up all the way."
+        : ` You woke up all the way ${speakTimes(fullAwake)}.`;
     }
-    lines.push(sleepBits.join(" · "));
+    lines.push(sleepSentence);
   } else {
-    lines.push("Sleep: No recent sleep session synced yet.");
+    lines.push("Sleep: No recent night of sleep has been shared from your watch yet.");
   }
 
-  const vitalBits: string[] = [];
+  const vitalSentences: string[] = [];
   if (latestRhr && latestRhr.value !== undefined) {
     const rhr = Math.round(latestRhr.value);
-    titleParts.push(`RHR ${rhr}`);
-    vitalBits.push(`Resting HR: ${rhr} bpm`);
+    titleParts.push(`Resting heart ${rhr} beats/min`);
+    vitalSentences.push(`While resting quietly, your heart beat ${rhr} times a minute.`);
   }
   if (latestSpo2 && latestSpo2.value !== undefined) {
-    vitalBits.push(`Blood oxygen: ${Math.round(latestSpo2.value * 10) / 10}%`);
+    vitalSentences.push(`Your blood oxygen was ${Math.round(latestSpo2.value * 10) / 10}%.`);
   }
   if (latestHr && latestHr.value !== undefined) {
-    vitalBits.push(`Latest HR: ${Math.round(latestHr.value)} bpm`);
+    vitalSentences.push(`Your latest heartbeat check-in was ${Math.round(latestHr.value)} beats a minute.`);
   }
-  if (vitalBits.length > 0) lines.push(vitalBits.join(" · "));
+  if (vitalSentences.length > 0) lines.push(vitalSentences.join(" "));
 
   if (todaySteps > 0) {
     titleParts.push(`${todaySteps.toLocaleString("en-US")} steps`);
-    lines.push(`Today: ${todaySteps.toLocaleString("en-US")} steps${todayActive > 0 ? ` · ${todayActive} active min` : ""}`);
+    lines.push(
+      `Today so far, you have taken ${todaySteps.toLocaleString("en-US")} steps${todayActive > 0 ? ` and moved actively for ${speakMinutes(todayActive)}` : ""}.`,
+    );
   } else if (yesterdaySteps > 0) {
-    lines.push(`Yesterday: ${yesterdaySteps.toLocaleString("en-US")} steps${yesterdayActive > 0 ? ` · ${yesterdayActive} active min` : ""}`);
+    lines.push(
+      `Yesterday, you took ${yesterdaySteps.toLocaleString("en-US")} steps${yesterdayActive > 0 ? ` and moved actively for ${speakMinutes(yesterdayActive)}` : ""}.`,
+    );
   }
 
   if (recentWorkouts.length > 0) {
-    const wList = recentWorkouts.map((w) => `${w.label} (${fmtHoursMin(w.value ?? 0)})`).join(", ");
-    lines.push(`Recent workouts: ${wList}`);
+    const wList = recentWorkouts
+      .map((w) => `${w.label.replace(/^Exercise\s*\((.+)\)$/i, "$1")} for ${speakMinutes(w.value ?? 0)}`)
+      .join(", and ");
+    lines.push(`Recent workouts: You did ${wList}.`);
   }
 
   lines.push(`Updated: ${now.toISOString().slice(0, 16).replace("T", " ")} UTC (wearable summary only; private, non-shared)`);
