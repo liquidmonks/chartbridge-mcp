@@ -23,7 +23,13 @@ import {
 } from "../auth/access-control.js";
 import type { FetchLike } from "../auth/oauth.js";
 import { createSyntheticDemoContext } from "../assistant/demo.js";
-import { getAssistantContextSummary, runMarlowChat } from "../assistant/marlow.js";
+import {
+  VoiceUnavailableError,
+  getAssistantContextSummary,
+  runMarlowChat,
+  runMarlowVoiceTool,
+  startMarlowVoiceSession,
+} from "../assistant/marlow.js";
 import {
   OAUTH_TX_COOKIE,
   beginWebGoogleSignIn,
@@ -380,7 +386,7 @@ async function readJsonBody(req: IncomingMessage, limit: number): Promise<unknow
 }
 
 const DASHBOARD_CSP =
-  "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:;";
+  "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; media-src 'self' blob:;";
 
 function loadAppIcon(): Buffer | null {
   const candidates = [
@@ -775,7 +781,9 @@ export async function startHttp(ctx: ToolContext, log: Logger, opts: HttpOptions
       apiPath === "/api/search" ||
       apiPath === "/api/sync" ||
       apiPath === "/api/assistant/context" ||
-      apiPath === "/api/assistant/chat";
+      apiPath === "/api/assistant/chat" ||
+      apiPath === "/api/assistant/voice/session" ||
+      apiPath === "/api/assistant/voice/tool";
 
     if (isDashboardApi) {
       const demoPrincipal: AuthPrincipal = { subject: "demo", role: "master", allowedProfiles: "*", method: "token" };
@@ -902,6 +910,85 @@ export async function startHttp(ctx: ToolContext, log: Logger, opts: HttpOptions
             res.writeHead(400, { "Content-Type": "application/json" }).end(JSON.stringify({ error: friendly }));
           } else {
             const msg = err instanceof Error ? safeErrorMessage(err).slice(0, 220) : "Sorry, Marlow couldn't check your records right now.";
+            res.writeHead(400, { "Content-Type": "application/json" }).end(JSON.stringify({ error: msg }));
+          }
+        }
+        return;
+      }
+
+      if (apiPath === "/api/assistant/voice/session") {
+        if (req.method !== "POST") {
+          res.writeHead(405, { Allow: "POST", "Content-Type": "application/json" }).end(JSON.stringify({ error: "Method not allowed" }));
+          return;
+        }
+        let body: unknown;
+        try {
+          body = await readJsonBody(req, Math.min(maxBody, 196_000));
+        } catch {
+          res.writeHead(400, { "Content-Type": "application/json" }).end(JSON.stringify({ error: "Invalid JSON body" }));
+          return;
+        }
+        try {
+          const bodyObj = (typeof body === "object" && body !== null ? { ...(body as Record<string, unknown>) } : {}) as Record<string, unknown>;
+          if (!isDemoApi) {
+            const rawReqProf = typeof bodyObj.profile === "string" && bodyObj.profile.trim() !== "" ? bodyObj.profile : undefined;
+            bodyObj.profile = resolveAuthorizedProfile(rawReqProf, principal) ?? defaultProfileForPrincipal(principal);
+          }
+          const session = await startMarlowVoiceSession(activeCtx, assistantCfg, bodyObj, {
+            ownerSubject: `${principal.method}:${principal.subject}`,
+            log,
+            fetchImpl: opts.assistantFetch,
+            isDemo: isDemoApi,
+          });
+          res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(session));
+        } catch (err) {
+          if (err instanceof ProfileAccessDeniedError) {
+            res.writeHead(403, { "Content-Type": "application/json" }).end(JSON.stringify({ error: err.message }));
+          } else if (err instanceof VoiceUnavailableError) {
+            res.writeHead(err.httpStatus, { "Content-Type": "application/json" }).end(JSON.stringify({ error: err.message }));
+          } else if (err && typeof err === "object" && "issues" in err && Array.isArray((err as { issues: unknown[] }).issues)) {
+            res.writeHead(400, { "Content-Type": "application/json" }).end(
+              JSON.stringify({ error: "Couldn't read the browser audio handshake request. Please try starting voice again." }),
+            );
+          } else {
+            const msg = err instanceof Error ? safeErrorMessage(err).slice(0, 220) : "Couldn't start Live Voice right now.";
+            res.writeHead(502, { "Content-Type": "application/json" }).end(JSON.stringify({ error: msg }));
+          }
+        }
+        return;
+      }
+
+      if (apiPath === "/api/assistant/voice/tool") {
+        if (req.method !== "POST") {
+          res.writeHead(405, { Allow: "POST", "Content-Type": "application/json" }).end(JSON.stringify({ error: "Method not allowed" }));
+          return;
+        }
+        let body: unknown;
+        try {
+          body = await readJsonBody(req, Math.min(maxBody, 32_768));
+        } catch {
+          res.writeHead(400, { "Content-Type": "application/json" }).end(JSON.stringify({ error: "Invalid JSON body" }));
+          return;
+        }
+        try {
+          const bodyObj = (typeof body === "object" && body !== null ? { ...(body as Record<string, unknown>) } : {}) as Record<string, unknown>;
+          if (!isDemoApi) {
+            const rawReqProf = typeof bodyObj.profile === "string" && bodyObj.profile.trim() !== "" ? bodyObj.profile : undefined;
+            bodyObj.profile = resolveAuthorizedProfile(rawReqProf, principal) ?? defaultProfileForPrincipal(principal);
+          }
+          const out = runMarlowVoiceTool(activeCtx, assistantCfg, bodyObj, { isDemo: isDemoApi });
+          res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(out));
+        } catch (err) {
+          if (err instanceof ProfileAccessDeniedError) {
+            res.writeHead(403, { "Content-Type": "application/json" }).end(JSON.stringify({ error: err.message }));
+          } else if (err instanceof VoiceUnavailableError) {
+            res.writeHead(err.httpStatus, { "Content-Type": "application/json" }).end(JSON.stringify({ error: err.message }));
+          } else if (err && typeof err === "object" && "issues" in err && Array.isArray((err as { issues: unknown[] }).issues)) {
+            res.writeHead(400, { "Content-Type": "application/json" }).end(
+              JSON.stringify({ error: "Invalid voice tool request." }),
+            );
+          } else {
+            const msg = err instanceof Error ? safeErrorMessage(err).slice(0, 220) : "Voice tool call failed.";
             res.writeHead(400, { "Content-Type": "application/json" }).end(JSON.stringify({ error: msg }));
           }
         }
