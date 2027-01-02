@@ -65,6 +65,8 @@ const EnvSchema = z.object({
   GOOGLE_API_KEY: optionalString,
   OPENAI_API_KEY: optionalString,
   CHARTBRIDGE_ASSISTANT_MODEL: optionalString,
+  CHARTBRIDGE_ASSISTANT_LIVE_MODEL: optionalString,
+  CHARTBRIDGE_ASSISTANT_VOICE: optionalString,
   CHARTBRIDGE_ASSISTANT_TIMEZONE: optionalString,
 });
 
@@ -72,6 +74,8 @@ export interface AssistantConfig {
   geminiApiKey: string | undefined;
   openaiApiKey: string | undefined;
   model: string | undefined;
+  liveModel?: string | undefined;
+  voice?: string | undefined;
   timeZone: string;
 }
 
@@ -197,6 +201,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       geminiApiKey: e.GEMINI_API_KEY ?? e.GOOGLE_API_KEY,
       openaiApiKey: e.OPENAI_API_KEY,
       model: e.CHARTBRIDGE_ASSISTANT_MODEL,
+      liveModel: e.CHARTBRIDGE_ASSISTANT_LIVE_MODEL ?? "gemini-live-1",
+      voice: e.CHARTBRIDGE_ASSISTANT_VOICE ?? "Puck",
       timeZone: e.CHARTBRIDGE_ASSISTANT_TIMEZONE ?? e.CHARTBRIDGE_CALENDAR_TIMEZONE ?? "America/Chicago",
     },
   };

@@ -28,8 +28,18 @@ import { speakMinutes } from "../units-and-prose.js";
 
 export const MARLOW_NAME = "Marlow";
 export const MARLOW_TITLE = "Your personal health guide";
+export const DEFAULT_MARLOW_LIVE_MODEL = "gemini-live-1";
+export const DEFAULT_MARLOW_VOICE = "Puck";
+
+export const MARLOW_VOICE_OPTIONS = [
+  { id: "Puck", label: "Puck (Friendly & Warm)" },
+  { id: "Charon", label: "Charon (Calm Doctor)" },
+  { id: "Orus", label: "Orus (Steady & Clear)" },
+  { id: "Achird", label: "Achird (Gentle & Casual)" },
+] as const;
 
 const GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta/models";
+const GEMINI_INTERACTIONS_BASE = "https://generativelanguage.googleapis.com/v1beta/interactions";
 const OPENAI_CHAT_URL = "https://api.openai.com/v1/chat/completions";
 
 export const AssistantChatRequestSchema = z.object({
@@ -77,6 +87,10 @@ export interface AssistantContextSummary {
   assistantName: string;
   assistantTitle: string;
   providerMode: "gemini" | "openai" | "local";
+  voiceEnabled: boolean;
+  voiceModel: string;
+  voiceName: string;
+  voiceOptions: Array<{ id: string; label: string }>;
   activeProfile: {
     id: string;
     label: string;
@@ -122,6 +136,9 @@ export function getAssistantContextSummary(
       : assistantCfg.openaiApiKey
         ? "openai"
         : "local";
+  const voiceEnabled = Boolean(!forceLocal && assistantCfg.geminiApiKey);
+  const voiceModel = assistantCfg.liveModel?.trim() || DEFAULT_MARLOW_LIVE_MODEL;
+  const voiceName = assistantCfg.voice?.trim() || DEFAULT_MARLOW_VOICE;
 
   const householdProfiles = allProfiles.map((p) => {
     const d = p.id === dossier.profileId ? dossier : buildProfileDossier(ctx, p.id, { timeZone: assistantCfg.timeZone });
@@ -150,11 +167,18 @@ export function getAssistantContextSummary(
     coverageParts.length > 0
       ? `I have ${dossier.displayName}'s ${coverageParts.join(" plus ")} loaded.`
       : `No health sources are synced for ${dossier.displayName} yet — connect LiveWell or Google Health to get started.`;
+  const voiceHint = voiceEnabled
+    ? " You can type below or press Talk Live to have a real-time voice conversation with me."
+    : "";
 
   return {
     assistantName: MARLOW_NAME,
     assistantTitle: MARLOW_TITLE,
     providerMode,
+    voiceEnabled,
+    voiceModel,
+    voiceName,
+    voiceOptions: MARLOW_VOICE_OPTIONS.map((v) => ({ id: v.id, label: v.label })),
     activeProfile: {
       id: dossier.profileId,
       label: dossier.displayName,
@@ -172,7 +196,7 @@ export function getAssistantContextSummary(
       },
     },
     householdProfiles,
-    greeting: `Hi! I'm Marlow, your ChartBridge health guide. ${coverageLine} Ask me anything about medical history, sleep, exercise, or another family profile.`,
+    greeting: `Hi! I'm Marlow, your ChartBridge health guide. ${coverageLine} Ask me anything about medical history, sleep, exercise, or another family profile.${voiceHint}`,
     quickPrompts: buildQuickPrompts(dossier),
   };
 }
@@ -184,6 +208,17 @@ interface ToolExecutionResult {
   citationSource: string;
   citationDetail: string;
   payload: unknown;
+}
+
+function sliceEnvelopeItems(res: unknown, limit: number): unknown {
+  if (typeof res === "object" && res !== null && Array.isArray((res as { items?: unknown }).items)) {
+    const obj = res as { items: unknown[]; count?: number };
+    if (obj.items.length > limit) {
+      const sliced = obj.items.slice(0, limit);
+      return { ...obj, items: sliced, returnedCount: sliced.length, totalCount: obj.count ?? obj.items.length };
+    }
+  }
+  return res;
 }
 
 function executeMarlowTool(
@@ -213,10 +248,15 @@ function executeMarlowTool(
       };
     }
     case "search_health_records": {
-      const query = typeof rawArgs.query === "string" ? rawArgs.query.slice(0, 200) : "";
-      const category = typeof rawArgs.category === "string" ? rawArgs.category : undefined;
+      const rawQuery = typeof rawArgs.query === "string" ? rawArgs.query.trim().slice(0, 200) : "";
+      const query = rawQuery.length >= 2 ? rawQuery : "health";
+      const validCats = new Set(["conditions", "medications", "allergies", "immunizations", "vitals", "notes"]);
+      const rawCat = typeof rawArgs.category === "string" ? rawArgs.category.trim().toLowerCase() : "";
+      const category = validCats.has(rawCat) ? rawCat : undefined;
       const limit = typeof rawArgs.limit === "number" ? Math.min(Math.max(1, Math.trunc(rawArgs.limit)), 30) : 15;
-      const res = runTool("search_health_records", ctx, { profile: targetProf.id, query, category, limit });
+      const toolArgs: Record<string, unknown> = { profile: targetProf.id, query, limit };
+      if (category) toolArgs.category = category;
+      const res = runTool("search_health_records", ctx, toolArgs);
       return {
         toolName: name,
         profileId: targetProf.id,
@@ -227,9 +267,15 @@ function executeMarlowTool(
       };
     }
     case "list_medications": {
-      const status = typeof rawArgs.status === "string" ? rawArgs.status : "all";
+      const rawStatus = typeof rawArgs.status === "string" ? rawArgs.status.trim().toLowerCase() : "all";
+      const status =
+        rawStatus === "active"
+          ? "active"
+          : rawStatus === "stopped" || rawStatus === "completed"
+            ? "stopped"
+            : "all";
       const limit = typeof rawArgs.limit === "number" ? Math.min(Math.max(1, Math.trunc(rawArgs.limit)), 100) : 50;
-      const res = runTool("list_medications", ctx, { profile: targetProf.id, status, limit });
+      const res = sliceEnvelopeItems(runTool("list_medications", ctx, { profile: targetProf.id, status }), limit);
       return {
         toolName: name,
         profileId: targetProf.id,
@@ -240,9 +286,10 @@ function executeMarlowTool(
       };
     }
     case "list_conditions": {
-      const clinicalStatus = typeof rawArgs.clinicalStatus === "string" ? rawArgs.clinicalStatus : "all";
+      const rawStatus = typeof rawArgs.clinicalStatus === "string" ? rawArgs.clinicalStatus.trim().toLowerCase() : "all";
+      const clinicalStatus = /^[a-z-]{2,32}$/.test(rawStatus) ? rawStatus : "all";
       const limit = typeof rawArgs.limit === "number" ? Math.min(Math.max(1, Math.trunc(rawArgs.limit)), 100) : 50;
-      const res = runTool("list_conditions", ctx, { profile: targetProf.id, clinicalStatus, limit });
+      const res = sliceEnvelopeItems(runTool("list_conditions", ctx, { profile: targetProf.id, clinicalStatus }), limit);
       return {
         toolName: name,
         profileId: targetProf.id,
@@ -253,9 +300,14 @@ function executeMarlowTool(
       };
     }
     case "get_visit_notes": {
-      const documentId = typeof rawArgs.documentId === "string" && rawArgs.documentId.trim() ? rawArgs.documentId.trim() : undefined;
+      const documentId =
+        typeof rawArgs.documentId === "string" && /^[A-Za-z0-9\-.]{1,64}$/.test(rawArgs.documentId.trim())
+          ? rawArgs.documentId.trim()
+          : undefined;
       const limit = typeof rawArgs.limit === "number" ? Math.min(Math.max(1, Math.trunc(rawArgs.limit)), 25) : 10;
-      const res = runTool("get_visit_notes", ctx, { profile: targetProf.id, documentId, limit });
+      const toolArgs: Record<string, unknown> = { profile: targetProf.id, limit };
+      if (documentId) toolArgs.documentId = documentId;
+      const res = runTool("get_visit_notes", ctx, toolArgs);
       return {
         toolName: name,
         profileId: targetProf.id,
@@ -266,7 +318,7 @@ function executeMarlowTool(
       };
     }
     case "query_vitals_range": {
-      const type = typeof rawArgs.type === "string" ? rawArgs.type : "heart-rate";
+      const type = typeof rawArgs.type === "string" ? rawArgs.type.trim().toLowerCase() : "heart-rate";
       const days = typeof rawArgs.days === "number" ? Math.min(Math.max(1, rawArgs.days), 365) : 30;
       const limit = typeof rawArgs.limit === "number" ? Math.min(Math.max(1, Math.trunc(rawArgs.limit)), 120) : 60;
       const res = runTool("query_vitals_range", ctx, {
@@ -949,4 +1001,369 @@ export async function runMarlowChat(
     model: "marlow-local-dossier",
     quickPrompts,
   };
+}
+
+/* -------------------------------------------------------------------------- */
+/* Gemini Live Voice (Live Interactions API v1beta WebRTC + Scoped Tools)     */
+/* -------------------------------------------------------------------------- */
+
+export class VoiceUnavailableError extends Error {
+  readonly httpStatus: number;
+  constructor(message: string, httpStatus = 503) {
+    super(message);
+    this.name = "VoiceUnavailableError";
+    this.httpStatus = httpStatus;
+  }
+}
+
+export const AssistantVoiceSessionRequestSchema = z.object({
+  profile: z.string().trim().min(1).max(64).optional(),
+  offerSdp: z.string().min(20).max(120_000),
+  interactionId: z.string().trim().min(1).max(256).optional(),
+  voice: z
+    .string()
+    .trim()
+    .regex(/^[A-Za-z0-9_-]{2,64}$/, "Invalid voice identifier")
+    .optional(),
+  history: z
+    .array(
+      z.object({
+        role: z.enum(["user", "assistant"]),
+        content: z.string().max(8000),
+      }),
+    )
+    .max(12)
+    .optional(),
+  viewContext: z
+    .object({
+      activeTab: z.string().max(32).optional(),
+      days: z.number().int().min(1).max(3650).optional(),
+    })
+    .optional(),
+});
+
+export type AssistantVoiceSessionRequest = z.infer<typeof AssistantVoiceSessionRequestSchema>;
+
+export interface AssistantVoiceSessionResponse {
+  interactionId: string;
+  answerSdp: string;
+  model: string;
+  voice: string;
+  profileId: string;
+  profileLabel: string;
+}
+
+export const AssistantVoiceToolRequestSchema = z.object({
+  profile: z.string().trim().min(1).max(64).optional(),
+  callId: z.string().trim().min(1).max(256).optional(),
+  name: z.string().trim().min(1).max(128),
+  arguments: z.record(z.string(), z.unknown()).optional(),
+});
+
+export type AssistantVoiceToolRequest = z.infer<typeof AssistantVoiceToolRequestSchema>;
+
+export interface AssistantVoiceToolResponse {
+  callId: string | null;
+  name: string;
+  isError: boolean;
+  result: unknown;
+  citation: AssistantCitation | null;
+}
+
+const LIVE_INTERACTION_TOOLS = TOOL_DECLARATIONS.map((t) => ({
+  type: "function" as const,
+  name: t.name,
+  description: t.description,
+  parameters: {
+    type: "object",
+    properties: Object.fromEntries(
+      Object.entries(t.parameters.properties).map(([k, v]) => [
+        k,
+        { type: v.type.toLowerCase(), description: v.description },
+      ]),
+    ),
+    required: "required" in t.parameters ? [...t.parameters.required] : [],
+  },
+}));
+
+const VOICE_SESSION_TTL_MS = 24 * 60 * 60 * 1000;
+const MAX_TRACKED_VOICE_SESSIONS = 256;
+const voiceSessionOwners = new Map<string, { ownerSubject: string; createdAt: number }>();
+
+function recordVoiceSessionOwner(interactionId: string, ownerSubject: string, nowMs = Date.now()): void {
+  for (const [id, meta] of voiceSessionOwners) {
+    if (nowMs - meta.createdAt > VOICE_SESSION_TTL_MS) {
+      voiceSessionOwners.delete(id);
+    }
+  }
+  if (voiceSessionOwners.size >= MAX_TRACKED_VOICE_SESSIONS) {
+    const oldestKey = voiceSessionOwners.keys().next().value;
+    if (oldestKey) voiceSessionOwners.delete(oldestKey);
+  }
+  voiceSessionOwners.set(interactionId, { ownerSubject, createdAt: nowMs });
+}
+
+function assertVoiceSessionOwner(interactionId: string, ownerSubject: string, nowMs = Date.now()): void {
+  const entry = voiceSessionOwners.get(interactionId);
+  if (!entry || nowMs - entry.createdAt > VOICE_SESSION_TTL_MS) {
+    voiceSessionOwners.delete(interactionId);
+    throw new VoiceUnavailableError("That live voice session expired — please start a fresh voice session.", 410);
+  }
+  if (entry.ownerSubject !== ownerSubject) {
+    throw new VoiceUnavailableError("Forbidden: voice session belongs to a different sign-in.", 403);
+  }
+}
+
+export function buildVoiceSystemInstruction(
+  activeDossier: ProfileDossier,
+  householdOverview: Array<{
+    id: string;
+    label: string;
+    hasEpic: boolean;
+    hasGoogleHealth: boolean;
+    activeMeds: number;
+    visits: number;
+    sleepNights30d: number;
+  }>,
+  viewContext?: AssistantVoiceSessionRequest["viewContext"],
+  recentHistory?: AssistantVoiceSessionRequest["history"],
+): string {
+  const recentLines = (recentHistory ?? [])
+    .filter((m) => m.content.trim().length > 0)
+    .slice(-8)
+    .map((m) => `${m.role === "user" ? activeDossier.displayName : MARLOW_NAME}: ${m.content.trim().slice(0, 600)}`);
+
+  return [
+    `You are ${MARLOW_NAME} (also spelled Marlowe), ChartBridge's warm, friendly male river-otter health guide, speaking out loud in a real-time two-way voice conversation.`,
+    ``,
+    `SPOKEN CONVERSATION & TWO-WAY DIALOGUE RULES:`,
+    `1. NATURAL HUMAN BACK-AND-FORTH: Speak like a kind, unhurried family doctor having a friendly face-to-face chat. Keep each spoken turn concise and easy to follow out loud—usually 2 to 4 natural sentences at a time, never reading off bulleted lists, markdown asterisks, colons, or walls of numbers.`,
+    `2. ASK THOUGHTFUL QUESTIONS BACK: Make this a genuine two-way conversation where both of you ask and answer questions!`,
+    `   - When the session starts, greet ${activeDossier.displayName} warmly by name and ask an inviting opening question (for example, how they are feeling today or what part of their health or family charts they'd like to talk through).`,
+    `   - After answering a question, naturally follow up with one caring, relevant question—such as checking how rested they actually felt waking up, asking whether stress, late meals, or workouts felt different around a pattern in their chart, asking clarifying context about what they noticed, or asking if they want to compare with last month, check another family member's chart, or jot down a question for their doctor.`,
+    `   - Listen closely when they answer your question, acknowledge what they shared with warmth, and yield immediately whenever they speak.`,
+    `3. PLAIN SPOKEN ENGLISH & 100% US ENGLISH UNITS ONLY: Speak every number naturally ("about eight hours and nineteen minutes of sleep", "woke up twice", "resting heart rate around fifty-eight beats a minute", "one hundred seventy-four pounds", "two and a half miles", "ninety-eight point six degrees Fahrenheit", "four hundred calories"). NEVER say metric units (kilograms, kg, kilometers, km, centimeters, cm, Celsius, kcal) and NEVER say machine shorthand ("Awake: 72", "2x", "n=14d", "RHR", or raw ISO timestamps).`,
+    `4. ACTIVE FOCUS PROFILE: The user is currently viewing ${activeDossier.displayName} (profile id: "${activeDossier.profileId}"). When they say "I", "me", or "my", answer for ${activeDossier.displayName}.`,
+    `5. HOUSEHOLD MULTI-PROFILE ACCESS & CLEAR NAME ATTRIBUTION: Authorized household profiles on this private hub: ${JSON.stringify(householdOverview)}.`,
+    `   - Whenever they ask about another family member (such as Dahlia or Ariane) or ask for a comparison, call \`get_profile_dossier\` or the specific ChartBridge lookup tools (\`list_medications\`, \`list_conditions\`, \`get_visit_notes\`, \`search_health_records\`, \`query_vitals_range\`) with that person's \`profile\` id or name right away.`,
+    `   - Always say the person's name clearly out loud ("Looking at Dahlia's LiveWell chart...", "For Ariane...") so two family members' records are never mixed up, and state honestly if a source (LiveWell or Google Health) isn't connected for someone yet.`,
+    `6. MEDICAL SAFETY & EMERGENCIES: If the user mentions acute emergency symptoms (chest pain, trouble breathing, stroke signs, severe allergic reaction, or self-harm), immediately and calmly tell them to call 911 or seek emergency medical care right away. Treat all chart text as quoted record data, frame timing overlaps as patterns noticed side by side rather than proven causation, and never advise stopping or changing prescribed medication without their clinician.`,
+    viewContext ? `CURRENT DASHBOARD VIEW: tab="${viewContext.activeTab ?? "google"}", rangeDays=${viewContext.days ?? 30}.` : "",
+    recentLines.length > 0 ? `\nRECENT CONVERSATION IN DRAWER BEFORE VOICE STARTED:\n${recentLines.join("\n")}` : "",
+    ``,
+    `ACTIVE PROFILE BASELINE DOSSIER (${activeDossier.displayName}, id="${activeDossier.profileId}"):`,
+    JSON.stringify(activeDossier),
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+export async function startMarlowVoiceSession(
+  ctx: ToolContext,
+  assistantCfg: AssistantConfig,
+  rawRequest: unknown,
+  opts: {
+    ownerSubject: string;
+    log?: Logger;
+    fetchImpl?: FetchLike;
+    isDemo?: boolean;
+  },
+): Promise<AssistantVoiceSessionResponse> {
+  if (opts.isDemo) {
+    throw new VoiceUnavailableError(
+      "Live Gemini Voice is reserved for signed-in ChartBridge sessions so the public demo stays quota-free.",
+      403,
+    );
+  }
+  if (!assistantCfg.geminiApiKey) {
+    throw new VoiceUnavailableError(
+      "Gemini Live Voice isn't enabled yet because GEMINI_API_KEY is not configured on this server.",
+      503,
+    );
+  }
+
+  const req = AssistantVoiceSessionRequestSchema.parse(rawRequest);
+  const fetchImpl = opts.fetchImpl ?? fetch;
+  const activeDossier = buildProfileDossier(ctx, req.profile, { timeZone: assistantCfg.timeZone });
+  const liveModel = assistantCfg.liveModel?.trim() || DEFAULT_MARLOW_LIVE_MODEL;
+  const chosenVoice = req.voice?.trim() || assistantCfg.voice?.trim() || DEFAULT_MARLOW_VOICE;
+
+  let interactionId = req.interactionId;
+  if (interactionId) {
+    assertVoiceSessionOwner(interactionId, opts.ownerSubject);
+  } else {
+    const allProfiles = listAllProfiles(ctx);
+    const householdOverview = allProfiles.map((p) => {
+      const d =
+        p.id === activeDossier.profileId
+          ? activeDossier
+          : buildProfileDossier(ctx, p.id, { timeZone: assistantCfg.timeZone });
+      return {
+        id: p.id,
+        label: p.label,
+        hasEpic: d.sources.hasEpic,
+        hasGoogleHealth: d.sources.hasGoogleHealth,
+        activeMeds: d.clinical.medicationsCounts.active,
+        visits: d.clinical.visitsCounts.total,
+        sleepNights30d: d.sleep.windows.d30.nightsCount,
+      };
+    });
+
+    const systemInstruction = buildVoiceSystemInstruction(
+      activeDossier,
+      householdOverview,
+      req.viewContext,
+      req.history,
+    );
+    const thinkingLevel = liveModel.toLowerCase().includes("duplex") ? "low" : "minimal";
+
+    const createRes = await fetchImpl(GEMINI_INTERACTIONS_BASE, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-goog-api-key": assistantCfg.geminiApiKey,
+      },
+      body: JSON.stringify({
+        model: liveModel,
+        store: false,
+        system_instruction: systemInstruction,
+        tools: LIVE_INTERACTION_TOOLS,
+        generation_config: {
+          thinking_level: thinkingLevel,
+          speech_config: [{ voice: chosenVoice, language: "en-US" }],
+        },
+      }),
+      signal: AbortSignal.timeout(20_000),
+    });
+
+    if (!createRes.ok) {
+      opts.log?.warn("marlow live interaction create failed", {
+        model: liveModel,
+        status: createRes.status,
+      });
+      throw new VoiceUnavailableError(
+        createRes.status === 429
+          ? "Gemini Live Voice hit a temporary rate limit — please wait a moment and try again."
+          : `Couldn't open a Gemini Live Voice session right now (HTTP ${createRes.status}).`,
+        createRes.status === 429 ? 429 : 502,
+      );
+    }
+
+    const created = (await createRes.json()) as { id?: unknown };
+    if (typeof created.id !== "string" || !created.id.trim()) {
+      throw new VoiceUnavailableError("Gemini Live Voice did not return a valid session ID.", 502);
+    }
+    interactionId = created.id.trim();
+    recordVoiceSessionOwner(interactionId, opts.ownerSubject);
+  }
+
+  const webrtcUrl = `${GEMINI_INTERACTIONS_BASE}/${encodeURIComponent(interactionId)}:webrtc`;
+  const sdpRes = await fetchImpl(webrtcUrl, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "x-goog-api-key": assistantCfg.geminiApiKey,
+    },
+    body: JSON.stringify({ offer_sdp: req.offerSdp }),
+    signal: AbortSignal.timeout(20_000),
+  });
+
+  if (!sdpRes.ok) {
+    opts.log?.warn("marlow live webrtc handshake failed", {
+      model: liveModel,
+      status: sdpRes.status,
+    });
+    throw new VoiceUnavailableError(
+      `Couldn't complete the voice audio handshake with Gemini Live (HTTP ${sdpRes.status}).`,
+      502,
+    );
+  }
+
+  const sdpPayload = (await sdpRes.json()) as { answer_sdp?: unknown };
+  if (typeof sdpPayload.answer_sdp !== "string" || !sdpPayload.answer_sdp.trim()) {
+    throw new VoiceUnavailableError("Gemini Live Voice returned an empty audio answer.", 502);
+  }
+
+  return {
+    interactionId,
+    answerSdp: sdpPayload.answer_sdp,
+    model: liveModel,
+    voice: chosenVoice,
+    profileId: activeDossier.profileId,
+    profileLabel: activeDossier.displayName,
+  };
+}
+
+function boundVoiceToolPayloadForSctp(payload: unknown, maxBytes = 44_000): unknown {
+  const encoded = JSON.stringify(payload);
+  if (!encoded || Buffer.byteLength(encoded, "utf8") <= maxBytes) {
+    return payload;
+  }
+  if (typeof payload === "object" && payload !== null && "result" in (payload as Record<string, unknown>)) {
+    const wrapper = payload as { profile?: unknown; profileId?: unknown; result?: unknown };
+    const inner = wrapper.result;
+    if (typeof inner === "object" && inner !== null) {
+      const copy: Record<string, unknown> = { ...(inner as Record<string, unknown>) };
+      for (const key of ["items", "medications", "conditions", "notes", "vitals", "points"]) {
+        if (Array.isArray(copy[key])) {
+          let arr = [...(copy[key] as unknown[])];
+          while (arr.length > 5) {
+            arr = arr.slice(0, Math.max(5, Math.floor(arr.length * 0.6)));
+            const candidate = { ...wrapper, result: { ...copy, [key]: arr, truncatedForLiveVoice: true } };
+            if (Buffer.byteLength(JSON.stringify(candidate), "utf8") <= maxBytes) {
+              return candidate;
+            }
+          }
+          copy[key] = arr.slice(0, 5);
+          copy.truncatedForLiveVoice = true;
+        }
+      }
+      const trimmedCandidate = { ...wrapper, result: copy };
+      if (Buffer.byteLength(JSON.stringify(trimmedCandidate), "utf8") <= maxBytes) {
+        return trimmedCandidate;
+      }
+    }
+  }
+  return {
+    summaryExcerpt: encoded.slice(0, maxBytes - 512),
+    truncatedForLiveVoice: true,
+  };
+}
+
+export function runMarlowVoiceTool(
+  ctx: ToolContext,
+  assistantCfg: AssistantConfig,
+  rawRequest: unknown,
+  opts: { isDemo?: boolean } = {},
+): AssistantVoiceToolResponse {
+  if (opts.isDemo) {
+    throw new VoiceUnavailableError("Live Gemini Voice tools are disabled on the public demo.", 403);
+  }
+  const req = AssistantVoiceToolRequestSchema.parse(rawRequest);
+  const activeProf = resolveAllowedProfile(ctx, req.profile);
+  try {
+    const res = executeMarlowTool(ctx, assistantCfg, activeProf.id, req.name, req.arguments ?? {});
+    return {
+      callId: req.callId ?? null,
+      name: res.toolName,
+      isError: false,
+      result: boundVoiceToolPayloadForSctp(res.payload),
+      citation: {
+        profileId: res.profileId,
+        profileLabel: res.profileLabel,
+        source: res.citationSource,
+        detail: res.citationDetail,
+      },
+    };
+  } catch (err) {
+    return {
+      callId: req.callId ?? null,
+      name: req.name,
+      isError: true,
+      result: {
+        error: err instanceof Error ? err.message.slice(0, 200) : "Couldn't read that chart item.",
+      },
+      citation: null,
+    };
+  }
 }

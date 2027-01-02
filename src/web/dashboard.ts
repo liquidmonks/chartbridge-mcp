@@ -323,8 +323,10 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
     --sage-fill: #1b6b50;
     --sage-soft: rgba(27, 107, 80, 0.11);
     --coral: #b92b2b;
+    --coral-fill: #b92b2b;
     --coral-soft: rgba(185, 43, 43, 0.10);
     --amber: #92400e;
+    --amber-soft: rgba(146, 64, 14, 0.12);
     --moss: #365314;
     --plum: #6d4cb3;
     --jade: #0f766e;
@@ -351,8 +353,10 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
     --sage-fill: #1b6b50;
     --sage-soft: rgba(76, 195, 150, 0.16);
     --coral: #ff8585;
+    --coral-fill: #b92b2b;
     --coral-soft: rgba(255, 133, 133, 0.14);
     --amber: #fbbf24;
+    --amber-soft: rgba(251, 191, 36, 0.15);
     --moss: #a3e635;
     --plum: #c4b5fd;
     --jade: #2dd4bf;
@@ -736,6 +740,14 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
     0%, 100% { transform: rotate(-3deg) translateY(-1px); }
     50% { transform: rotate(3deg) translateY(0); }
   }
+  @keyframes marlow-speak {
+    0%, 100% { transform: translateY(0) scale(1); }
+    50% { transform: translateY(-2.5px) scale(1.04); }
+  }
+  @keyframes marlow-wave-bar {
+    0%, 100% { transform: scaleY(0.35); opacity: 0.55; }
+    50% { transform: scaleY(1); opacity: 1; }
+  }
   @keyframes marlow-dot {
     0%, 80%, 100% { opacity: 0.28; transform: scale(0.85); }
     40% { opacity: 1; transform: scale(1.1); }
@@ -744,10 +756,19 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
     .marlow-character { transform-origin: 64px 80px; animation: marlow-breathe 5.6s ease-in-out infinite; }
     .marlow-eyes { transform-origin: 64px 52px; animation: marlow-blink 6.4s ease-in-out infinite; }
     .is-thinking .marlow-character { animation: marlow-tilt 1.3s ease-in-out infinite; }
+    .is-speaking .marlow-character { animation: marlow-speak 0.72s ease-in-out infinite; }
+    .marlow-wave.active i { animation: marlow-wave-bar 0.85s ease-in-out infinite; }
+    .marlow-wave.active i:nth-child(2) { animation-delay: 0.16s; }
+    .marlow-wave.active i:nth-child(3) { animation-delay: 0.32s; }
   }
   body:has(dialog.detail-dialog[open]) .marlow-character,
-  body:has(dialog.detail-dialog[open]) .marlow-eyes {
+  body:has(dialog.detail-dialog[open]) .marlow-eyes,
+  body:has(dialog.detail-dialog[open]) .marlow-wave i {
     animation-play-state: paused;
+  }
+  .marlow-launcher.voice-live {
+    border-color: var(--sage);
+    box-shadow: 0 0 0 3px var(--sage-soft), 0 14px 34px rgba(27, 107, 80, 0.24);
   }
 
   .marlow-drawer {
@@ -789,6 +810,70 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
     background: var(--sage-fill); border-color: var(--sage-fill); color: #ffffff;
   }
 
+  .marlow-voice-bar {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 7px;
+    margin-top: 10px; padding: 8px 10px; border-radius: 13px;
+    background: var(--surface); border: 1px solid var(--border);
+  }
+  .marlow-voice-bar.is-live {
+    border-color: var(--sage);
+    box-shadow: 0 0 0 2px var(--sage-soft);
+  }
+  .marlow-voice-bar.hidden { display: none; }
+  .marlow-voice-btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    min-height: 36px; padding: 6px 12px; border-radius: 999px;
+    font-size: 12.5px; font-weight: 700; cursor: pointer;
+    background: var(--sage-fill); border: 1px solid var(--sage-fill); color: #ffffff;
+    transition: opacity 0.15s ease, transform 0.12s ease;
+  }
+  .marlow-voice-btn:hover:not(:disabled) { opacity: 0.93; }
+  .marlow-voice-btn:focus-visible,
+  .marlow-mute-btn:focus-visible,
+  .marlow-voice-select:focus-visible { outline: 2px solid var(--sage); outline-offset: 2px; }
+  .marlow-voice-btn.is-active {
+    background: var(--coral-fill); border-color: var(--coral-fill); color: #ffffff;
+  }
+  .marlow-voice-btn:disabled {
+    opacity: 0.58; cursor: not-allowed;
+  }
+  .marlow-voice-ic { width: 14px; height: 14px; flex-shrink: 0; display: block; }
+  .marlow-mute-btn {
+    display: inline-flex; align-items: center; justify-content: center;
+    min-height: 36px; padding: 6px 11px; border-radius: 999px;
+    font-size: 12px; font-weight: 600; cursor: pointer;
+    background: var(--surface-2); border: 1px solid var(--border-strong); color: var(--text);
+  }
+  .marlow-mute-btn.is-muted {
+    background: var(--amber-soft); border-color: var(--amber); color: var(--amber);
+  }
+  .marlow-mute-btn.hidden { display: none; }
+  .marlow-voice-select {
+    min-height: 34px; max-width: 142px; padding: 4px 8px; border-radius: 9px;
+    font-size: 12px; font-weight: 600; font-family: inherit;
+    background: var(--surface-2); border: 1px solid var(--border); color: var(--text);
+    cursor: pointer;
+  }
+  .marlow-voice-select.hidden { display: none; }
+  .marlow-voice-status-wrap {
+    display: inline-flex; align-items: center; gap: 6px; min-width: 0; flex: 1 1 90px;
+  }
+  .marlow-wave {
+    display: inline-flex; align-items: center; gap: 2.5px; height: 14px; flex-shrink: 0;
+  }
+  .marlow-wave i {
+    width: 3px; height: 12px; border-radius: 2px; background: var(--sage);
+    display: inline-block; transform-origin: center; transform: scaleY(0.42); opacity: 0.5;
+  }
+  .marlow-wave.speaking i { background: var(--sage); opacity: 1; }
+  .marlow-wave.muted i { background: var(--amber); transform: scaleY(0.28); opacity: 0.7; }
+  .marlow-voice-status {
+    font-size: 12px; color: var(--muted); line-height: 1.3; overflow-wrap: break-word;
+  }
+  .marlow-voice-bar.is-live .marlow-voice-status {
+    color: var(--text); font-weight: 600;
+  }
+
   .marlow-messages {
     flex: 1 1 0%; min-height: 80px; overflow-y: auto; overscroll-behavior: contain;
     padding: 14px 15px; display: flex; flex-direction: column; gap: 11px;
@@ -804,6 +889,13 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
   .marlow-msg.user {
     align-self: flex-end; background: var(--sage-fill); color: #ffffff;
     border-bottom-right-radius: 5px;
+  }
+  .marlow-msg.is-live {
+    border-style: dashed;
+  }
+  .marlow-voice-tag {
+    display: inline-block; font-size: 10.5px; font-weight: 700; text-transform: uppercase;
+    letter-spacing: 0.04em; opacity: 0.84; margin-bottom: 4px;
   }
   .marlow-msg p { margin: 0 0 7px; }
   .marlow-msg p:last-child { margin-bottom: 0; }
@@ -878,31 +970,38 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
 
   /* 200% browser zoom & compact-height viewports (keeps >= 190px message thread + 100% visible Ask button) */
   @media (max-height: 620px), (max-width: 979px) and (max-height: 900px) {
-    .marlow-head { padding: 8px 12px; }
-    .marlow-avatar-sm { width: 30px; height: 30px; }
-    .marlow-title-wrap h2 { font-size: 15px; }
-    .marlow-scope-line { font-size: 11.5px; }
-    .marlow-profiles { margin-top: 6px; gap: 4px; }
-    .marlow-prof-pill { min-height: 26px; padding: 2px 9px; font-size: 11.5px; }
-    .marlow-messages { padding: 10px 12px; gap: 8px; }
+    .marlow-head { padding: 6px 10px; }
+    .marlow-avatar-sm { width: 26px; height: 26px; }
+    .marlow-title-wrap h2 { font-size: 14px; }
+    .marlow-scope-line { font-size: 11px; }
+    .marlow-profiles { margin-top: 4px; gap: 4px; }
+    .marlow-prof-pill { min-height: 23px; padding: 1px 8px; font-size: 11px; }
+    .marlow-voice-bar { margin-top: 4px; padding: 3px 7px; gap: 5px; }
+    .marlow-voice-btn, .marlow-mute-btn { min-height: 26px; padding: 2px 8px; font-size: 11px; }
+    .marlow-voice-select { min-height: 26px; padding: 1px 5px; font-size: 11px; max-width: 118px; }
+    .marlow-voice-status { font-size: 11px; }
+    .marlow-messages { padding: 8px 10px; gap: 7px; }
     .marlow-chips {
-      flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; max-height: 40px;
-      padding: 5px 10px; gap: 5px;
+      flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; max-height: 30px;
+      padding: 3px 9px; gap: 5px; scrollbar-width: none;
     }
-    .marlow-chip { min-height: 26px; padding: 3px 9px; font-size: 11.5px; }
-    .marlow-composer { padding: 7px 10px calc(7px + env(safe-area-inset-bottom, 0px)); }
-    .marlow-form textarea { min-height: 38px; max-height: 76px; padding: 7px 10px; font-size: 16px; }
-    .marlow-send-btn { min-height: 38px; padding: 7px 12px; }
+    .marlow-chips::-webkit-scrollbar { display: none; }
+    .marlow-chip { min-height: 22px; padding: 1px 8px; font-size: 11px; }
+    .marlow-composer { padding: 5px 9px calc(5px + env(safe-area-inset-bottom, 0px)); }
+    .marlow-form textarea { height: 34px; min-height: 34px; max-height: 68px; padding: 5px 9px; font-size: 16px; }
+    .marlow-send-btn { min-height: 34px; padding: 5px 11px; }
     .marlow-foot { display: none; }
   }
 
   @media (max-height: 500px) {
     .marlow-drawer {
-      top: 6px; bottom: 6px; height: auto;
-      max-height: calc(100vh - 12px); max-height: calc(100dvh - 12px);
+      top: 4px; bottom: 4px; height: auto;
+      max-height: calc(100vh - 8px); max-height: calc(100dvh - 8px);
     }
     .marlow-avatar-sm { display: none; }
-    .marlow-icon-btn { min-height: 32px; min-width: 32px; padding: 3px 8px; font-size: 12px; }
+    .marlow-scope-line { display: none; }
+    .marlow-voice-select { display: none; }
+    .marlow-icon-btn { min-height: 26px; min-width: 28px; padding: 2px 7px; font-size: 11px; }
   }
   .access-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; margin-top: 14px; }
   .access-form { display: flex; flex-direction: column; gap: 10px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 14px; padding: 14px; margin-top: 12px; }
@@ -1274,6 +1373,28 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
       </div>
     </div>
     <div class="marlow-profiles" id="marlow-profiles" role="group" aria-label="Marlow active family profile"></div>
+    <div class="marlow-voice-bar hidden" id="marlow-voice-bar" role="region" aria-label="Marlow live voice conversation">
+      <button type="button" class="marlow-voice-btn" id="marlow-voice-btn" aria-pressed="false" title="Start a live two-way voice conversation with Marlow">
+        <svg class="marlow-voice-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/>
+          <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+          <line x1="12" y1="19" x2="12" y2="22"/>
+        </svg>
+        <span id="marlow-voice-btn-label">Talk Live</span>
+      </button>
+      <button type="button" class="marlow-mute-btn hidden" id="marlow-mute-btn" aria-pressed="false">Mute</button>
+      <select class="marlow-voice-select" id="marlow-voice-select" aria-label="Choose Marlow's voice">
+        <option value="Puck">Puck (Friendly)</option>
+        <option value="Charon">Charon (Calm)</option>
+        <option value="Orus">Orus (Steady)</option>
+        <option value="Achird">Achird (Gentle)</option>
+      </select>
+      <div class="marlow-voice-status-wrap">
+        <span class="marlow-wave" id="marlow-voice-wave" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span class="marlow-voice-status" id="marlow-voice-status" role="status" aria-live="polite">Two-way voice ready</span>
+      </div>
+    </div>
+    <audio id="marlow-voice-audio" autoplay playsinline hidden></audio>
   </div>
   <div class="marlow-messages" id="marlow-messages" role="log" aria-live="polite"></div>
   <div class="marlow-chips" id="marlow-chips" aria-label="Suggested health questions"></div>
@@ -2607,7 +2728,7 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
     });
   }
 
-  /* Marlow — Floating River-Otter Health Guide Controller */
+  /* Marlow — Floating River-Otter Health Guide Controller (Text + Gemini Live Voice WebRTC) */
   const marlowLauncher = document.getElementById("marlow-launcher");
   const marlowLauncherSub = document.getElementById("marlow-launcher-sub");
   const marlowDrawer = document.getElementById("marlow-drawer");
@@ -2622,12 +2743,140 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
   const marlowInput = document.getElementById("marlow-input");
   const marlowSendBtn = document.getElementById("marlow-send");
   const marlowHeaderAvatar = document.getElementById("marlow-header-avatar");
+  const marlowVoiceBar = document.getElementById("marlow-voice-bar");
+  const marlowVoiceBtn = document.getElementById("marlow-voice-btn");
+  const marlowVoiceBtnLabel = document.getElementById("marlow-voice-btn-label");
+  const marlowMuteBtn = document.getElementById("marlow-mute-btn");
+  const marlowVoiceSelect = document.getElementById("marlow-voice-select");
+  const marlowVoiceWave = document.getElementById("marlow-voice-wave");
+  const marlowVoiceStatus = document.getElementById("marlow-voice-status");
+  const marlowVoiceAudio = document.getElementById("marlow-voice-audio");
 
   const marlowThreads = Object.create(null);
   const marlowContexts = Object.create(null);
   let marlowOpen = false;
   let marlowAbort = null;
   let marlowBusy = false;
+
+  /* Gemini Live Voice WebRTC runtime state */
+  let voiceState = "idle"; /* idle | connecting | listening | speaking | tool | error */
+  let voiceStatusCustom = "";
+  let voiceMuted = false;
+  let voiceInteractionId = null;
+  let voicePeer = null;
+  let voiceDataChannel = null;
+  let voiceLocalStream = null;
+  let voiceRemoteStream = null;
+  let voiceAudioSenders = [];
+  let voiceAttemptGen = 0;
+  let voiceReconnecting = false;
+  let liveTranscripts = Object.create(null);
+  let pendingVoiceCitations = [];
+
+  const savedVoicePref = safeStorageGet("cb_marlow_voice");
+  if (savedVoicePref && marlowVoiceSelect) {
+    const hasOpt = Array.from(marlowVoiceSelect.options).some((o) => o.value === savedVoicePref);
+    if (hasOpt) marlowVoiceSelect.value = savedVoicePref;
+  }
+
+  function isVoiceActive() {
+    return voiceState === "connecting" || voiceState === "listening" || voiceState === "speaking" || voiceState === "tool";
+  }
+
+  function isVoiceChannelOpen() {
+    return Boolean(voiceDataChannel && voiceDataChannel.readyState === "open");
+  }
+
+  function renderVoiceControls() {
+    if (!marlowVoiceBar) return;
+    const ctx = marlowContexts[currentProfile];
+    const voiceEnabled = Boolean(ctx && ctx.voiceEnabled);
+    const active = isVoiceActive();
+
+    if (!voiceEnabled && !active && voiceState !== "error") {
+      marlowVoiceBar.classList.add("hidden");
+      marlowLauncher.classList.remove("voice-live");
+      return;
+    }
+
+    marlowVoiceBar.classList.remove("hidden");
+    marlowVoiceBar.classList.toggle("is-live", active && voiceState !== "connecting");
+    marlowLauncher.classList.toggle("voice-live", active);
+
+    if (ctx && Array.isArray(ctx.voiceOptions) && ctx.voiceOptions.length > 0 && marlowVoiceSelect && !active) {
+      const prevVal = safeStorageGet("cb_marlow_voice") || marlowVoiceSelect.value || ctx.voiceName || "Puck";
+      const existingIds = Array.from(marlowVoiceSelect.options).map((o) => o.value).join(",");
+      const nextIds = ctx.voiceOptions.map((o) => o.id).join(",");
+      if (existingIds !== nextIds) {
+        marlowVoiceSelect.innerHTML = ctx.voiceOptions.map((o) =>
+          '<option value="' + esc(o.id) + '">' + esc(o.label) + "</option>"
+        ).join("");
+      }
+      if (Array.from(marlowVoiceSelect.options).some((o) => o.value === prevVal)) {
+        marlowVoiceSelect.value = prevVal;
+      }
+    }
+
+    marlowVoiceBtn.disabled = voiceState === "connecting";
+    marlowVoiceBtn.classList.toggle("is-active", active && voiceState !== "connecting");
+    marlowVoiceBtn.setAttribute("aria-pressed", active ? "true" : "false");
+    marlowVoiceBtnLabel.textContent =
+      voiceState === "connecting" ? "Connecting…" : active ? "End Voice" : "Talk Live";
+
+    marlowMuteBtn.classList.toggle("hidden", !active || voiceState === "connecting");
+    marlowMuteBtn.classList.toggle("is-muted", voiceMuted);
+    marlowMuteBtn.setAttribute("aria-pressed", voiceMuted ? "true" : "false");
+    marlowMuteBtn.textContent = voiceMuted ? "Unmute" : "Mute";
+
+    if (marlowVoiceSelect) {
+      marlowVoiceSelect.classList.toggle("hidden", active);
+    }
+
+    const waveLive = (voiceState === "listening" && !voiceMuted) || voiceState === "speaking" || voiceState === "tool";
+    marlowVoiceWave.classList.toggle("active", waveLive);
+    marlowVoiceWave.classList.toggle("speaking", voiceState === "speaking");
+    marlowVoiceWave.classList.toggle("muted", active && voiceMuted);
+    marlowHeaderAvatar.classList.toggle("is-speaking", voiceState === "speaking");
+    if (voiceState === "tool") {
+      marlowHeaderAvatar.classList.add("is-thinking");
+    } else if (!marlowBusy) {
+      marlowHeaderAvatar.classList.remove("is-thinking");
+    }
+
+    let statusText = "Two-way voice ready";
+    if (voiceStatusCustom) {
+      statusText = voiceStatusCustom;
+    } else if (voiceState === "connecting") {
+      statusText = "Connecting to Marlow's voice…";
+    } else if (voiceState === "tool") {
+      statusText = "Checking your ChartBridge records…";
+    } else if (voiceState === "speaking") {
+      statusText = voiceMuted
+        ? "Marlow is speaking (mic muted)"
+        : "Marlow is speaking — talk anytime to jump in";
+    } else if (voiceState === "listening") {
+      statusText = voiceMuted
+        ? "Microphone muted — tap Unmute to talk"
+        : "Listening — ask anything or chat back naturally";
+    }
+    marlowVoiceStatus.textContent = statusText;
+
+    if (marlowLauncherSub) {
+      const activeProf = (profilesList || []).find((p) => p.id === currentProfile);
+      const label = (ctx && ctx.activeProfile && ctx.activeProfile.label) || (activeProf && activeProf.label) || "Primary";
+      const household = (ctx && Array.isArray(ctx.householdProfiles) && ctx.householdProfiles.length > 0)
+        ? ctx.householdProfiles
+        : (profilesList || []);
+      const multiProfile = household.length > 1;
+      if (active) {
+        marlowLauncherSub.textContent = voiceMuted ? "Live voice (mic muted)" : "Live voice active · Tap to open";
+      } else if (voiceEnabled) {
+        marlowLauncherSub.textContent = multiProfile ? label + " & family · Voice ready" : label + " · Voice ready";
+      } else {
+        marlowLauncherSub.textContent = multiProfile ? label + " & family guide" : label + "'s health guide";
+      }
+    }
+  }
 
   function formatMarlowHtml(raw) {
     const safe = esc(raw || "");
@@ -2665,15 +2914,22 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
   function renderMarlowThread() {
     const thread = marlowThreads[currentProfile] || [];
     marlowMessagesEl.innerHTML = thread.map((m) => {
+      if (m.live && (!m.content || !m.content.trim())) {
+        return "";
+      }
+      const liveCls = m.live ? " is-live" : "";
+      const voiceBadge = m.viaVoice
+        ? '<div class="marlow-voice-tag">' + (m.role === "user" ? "You spoke" : "Marlow spoke") + (m.live ? " · Live" : "") + "</div>"
+        : "";
       if (m.role === "user") {
-        return '<div class="marlow-msg user"><p>' + esc(m.content) + "</p></div>";
+        return '<div class="marlow-msg user' + liveCls + '">' + voiceBadge + "<p>" + esc(m.content) + "</p></div>";
       }
       const citesHtml = Array.isArray(m.citations) && m.citations.length > 0
         ? '<div class="marlow-cites">' + m.citations.slice(0, 4).map((c) =>
             '<span class="marlow-cite">' + esc(c.profileLabel + " · " + c.source) + "</span>"
           ).join("") + "</div>"
         : "";
-      return '<div class="marlow-msg assistant">' + formatMarlowHtml(m.content) + citesHtml + "</div>";
+      return '<div class="marlow-msg assistant' + liveCls + '">' + voiceBadge + formatMarlowHtml(m.content) + citesHtml + "</div>";
     }).join("") + (marlowBusy
       ? '<div class="marlow-msg assistant"><span class="marlow-thinking"><i></i><i></i><i></i> Checking synced records...</span></div>'
       : "");
@@ -2691,12 +2947,11 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
     marlowScopeLine.textContent = multiProfile
       ? "Viewing " + label + "'s records · Family access ready"
       : "Viewing " + label + "'s records";
-    if (marlowLauncherSub) {
-      marlowLauncherSub.textContent = multiProfile ? label + " & family guide" : label + "'s health guide";
-    }
-    marlowInput.placeholder = multiProfile
-      ? "Ask Marlow about " + label + " (or family)..."
-      : "Ask Marlow about " + label + "...";
+    marlowInput.placeholder = isVoiceActive()
+      ? "Type anytime to jump into the voice chat..."
+      : multiProfile
+        ? "Ask Marlow about " + label + " (or family)..."
+        : "Ask Marlow about " + label + "...";
     if (household.length > 1) {
       marlowProfilesEl.innerHTML =
         '<span class="marlow-profiles-label">Focus:</span>' +
@@ -2729,6 +2984,588 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
         }
       });
     });
+    renderVoiceControls();
+  }
+
+  /* ---- Gemini Live Voice WebRTC Engine ----------------------------------- */
+  function sendVoiceEvent(payload) {
+    if (!isVoiceChannelOpen()) return false;
+    try {
+      const encoded = JSON.stringify(payload);
+      const maxBytes = (voicePeer && voicePeer.sctp && voicePeer.sctp.maxMessageSize > 0)
+        ? Math.min(voicePeer.sctp.maxMessageSize - 1024, 60000)
+        : 58000;
+      if (typeof TextEncoder === "function" && new TextEncoder().encode(encoded).byteLength > maxBytes) {
+        return false;
+      }
+      voiceDataChannel.send(encoded);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function finalizeAllLiveTranscripts() {
+    const keys = Object.keys(liveTranscripts);
+    if (keys.length === 0) return;
+    keys.forEach((id) => {
+      const entry = liveTranscripts[id];
+      if (!entry) return;
+      entry.live = false;
+      entry.content = ((entry._committed || "") + (entry._interim || "")).trim();
+      if (!entry.content && entry._profile && Array.isArray(marlowThreads[entry._profile])) {
+        const idx = marlowThreads[entry._profile].indexOf(entry);
+        if (idx !== -1) marlowThreads[entry._profile].splice(idx, 1);
+      }
+      delete liveTranscripts[id];
+    });
+    renderMarlowThread();
+  }
+
+  function teardownVoicePeerOnly() {
+    if (voiceDataChannel) {
+      try {
+        voiceDataChannel.onopen = null;
+        voiceDataChannel.onmessage = null;
+        voiceDataChannel.onerror = null;
+        voiceDataChannel.onclose = null;
+        voiceDataChannel.close();
+      } catch {}
+      voiceDataChannel = null;
+    }
+    if (voicePeer) {
+      try {
+        voicePeer.ontrack = null;
+        voicePeer.onconnectionstatechange = null;
+        voicePeer.oniceconnectionstatechange = null;
+        voicePeer.ondatachannel = null;
+        voicePeer.close();
+      } catch {}
+      voicePeer = null;
+    }
+    voiceAudioSenders = [];
+    voiceRemoteStream = null;
+    if (marlowVoiceAudio) {
+      try { marlowVoiceAudio.srcObject = null; } catch {}
+    }
+  }
+
+  function stopMarlowVoiceSession(keepCustomError) {
+    voiceAttemptGen++;
+    voiceReconnecting = false;
+    if (isVoiceChannelOpen()) {
+      sendVoiceEvent({ event_type: "interaction.complete" });
+    }
+    teardownVoicePeerOnly();
+    if (voiceLocalStream) {
+      try {
+        voiceLocalStream.getTracks().forEach((t) => { try { t.stop(); } catch {} });
+      } catch {}
+      voiceLocalStream = null;
+    }
+    voiceInteractionId = null;
+    voiceMuted = false;
+    pendingVoiceCitations = [];
+    finalizeAllLiveTranscripts();
+    if (!keepCustomError) {
+      voiceState = "idle";
+      voiceStatusCustom = "";
+    }
+    renderMarlowHeaderAndChips();
+  }
+
+  function pushVoiceCitation(cite) {
+    if (!cite || !cite.source) return;
+    const key = (cite.profileId || "") + ":" + cite.source + ":" + (cite.detail || "");
+    const activeAssistantEntry = Object.values(liveTranscripts).find((e) => e && e.role === "assistant");
+    if (activeAssistantEntry) {
+      if (!Array.isArray(activeAssistantEntry.citations)) activeAssistantEntry.citations = [];
+      const exists = activeAssistantEntry.citations.some(
+        (c) => (c.profileId || "") + ":" + c.source + ":" + (c.detail || "") === key
+      );
+      if (!exists) activeAssistantEntry.citations.push(cite);
+      renderMarlowThread();
+      return;
+    }
+    const alreadyQueued = pendingVoiceCitations.some(
+      (c) => (c.profileId || "") + ":" + c.source + ":" + (c.detail || "") === key
+    );
+    if (!alreadyQueued) pendingVoiceCitations.push(cite);
+  }
+
+  function ensureLiveTranscriptEntry(transcriptId, rawSource) {
+    const id = transcriptId || ("_live_" + (rawSource || "model"));
+    if (liveTranscripts[id]) return liveTranscripts[id];
+    const role = rawSource === "user" ? "user" : "assistant";
+    if (!marlowThreads[currentProfile]) marlowThreads[currentProfile] = [];
+    const cites = role === "assistant" && pendingVoiceCitations.length > 0
+      ? pendingVoiceCitations.splice(0, 4)
+      : [];
+    const entry = {
+      role,
+      content: "",
+      _committed: "",
+      _interim: "",
+      _profile: currentProfile,
+      viaVoice: true,
+      live: true,
+      citations: cites,
+    };
+    liveTranscripts[id] = entry;
+    marlowThreads[currentProfile].push(entry);
+    return entry;
+  }
+
+  async function handleVoiceToolCall(ev, gen) {
+    const callId = ev.call_id;
+    const toolName = ev.name;
+    if (!toolName) return;
+    voiceState = "tool";
+    voiceStatusCustom = "";
+    renderVoiceControls();
+    try {
+      const res = await fetch(API_BASE + "/assistant/voice/tool", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        cache: "no-store",
+        body: JSON.stringify({
+          profile: currentProfile,
+          callId: callId || undefined,
+          name: toolName,
+          arguments: (ev.arguments && typeof ev.arguments === "object") ? ev.arguments : {},
+        }),
+      });
+      const out = await res.json().catch(() => ({}));
+      if (gen !== voiceAttemptGen) return;
+      if (res.ok && out && !out.isError) {
+        if (out.citation) pushVoiceCitation(out.citation);
+        sendVoiceEvent({
+          event_type: "function_result",
+          call_id: callId,
+          name: toolName,
+          is_error: false,
+          result: out.result !== undefined ? out.result : {},
+        });
+      } else {
+        sendVoiceEvent({
+          event_type: "function_result",
+          call_id: callId,
+          name: toolName,
+          is_error: true,
+          result: { error: (out && out.error) || "Couldn't read that chart item." },
+        });
+      }
+    } catch {
+      if (gen !== voiceAttemptGen) return;
+      sendVoiceEvent({
+        event_type: "function_result",
+        call_id: callId,
+        name: toolName,
+        is_error: true,
+        result: { error: "Temporary network interruption while reading records." },
+      });
+    } finally {
+      if (gen === voiceAttemptGen && voiceState === "tool") {
+        voiceState = "listening";
+        renderVoiceControls();
+      }
+    }
+  }
+
+  function handleVoiceServerEvent(ev, gen) {
+    if (!ev || typeof ev !== "object" || gen !== voiceAttemptGen) return;
+    const type = ev.event_type;
+    if (!type) return;
+
+    if (type === "output.transcript.start") {
+      ensureLiveTranscriptEntry(ev.transcript_id, ev.source);
+      if (ev.source === "model") {
+        voiceState = "speaking";
+      } else if (ev.source === "user" && voiceState !== "tool") {
+        voiceState = "listening";
+      }
+      voiceStatusCustom = "";
+      renderVoiceControls();
+      return;
+    }
+
+    if (type === "output.transcript.delta") {
+      const entry = ensureLiveTranscriptEntry(ev.transcript_id, ev.source);
+      const piece = typeof ev.text === "string" ? ev.text : "";
+      if (ev.transcription_type === "interim") {
+        entry._interim = piece;
+      } else {
+        entry._committed = (entry._committed || "") + piece;
+        entry._interim = "";
+      }
+      entry.content = ((entry._committed || "") + (entry._interim || "")).trim();
+      if (entry.role === "assistant" && voiceState !== "tool") {
+        voiceState = "speaking";
+        renderVoiceControls();
+      }
+      renderMarlowThread();
+      return;
+    }
+
+    if (type === "output.transcript.stop") {
+      const id = ev.transcript_id;
+      const entry = id ? liveTranscripts[id] : null;
+      if (entry) {
+        entry.live = false;
+        entry.content = ((entry._committed || "") + (entry._interim || "")).trim();
+        if (entry.role === "assistant" && pendingVoiceCitations.length > 0) {
+          entry.citations = (entry.citations || []).concat(pendingVoiceCitations.splice(0, 4));
+        }
+        if (!entry.content && entry._profile && Array.isArray(marlowThreads[entry._profile])) {
+          const idx = marlowThreads[entry._profile].indexOf(entry);
+          if (idx !== -1) marlowThreads[entry._profile].splice(idx, 1);
+        }
+        delete liveTranscripts[id];
+        renderMarlowThread();
+      }
+      return;
+    }
+
+    if (type === "output.interrupted") {
+      Object.keys(liveTranscripts).forEach((id) => {
+        const entry = liveTranscripts[id];
+        if (entry && entry.role === "assistant") {
+          entry.live = false;
+          entry.content = ((entry._committed || "") + (entry._interim || "")).trim();
+          if (!entry.content && entry._profile && Array.isArray(marlowThreads[entry._profile])) {
+            const idx = marlowThreads[entry._profile].indexOf(entry);
+            if (idx !== -1) marlowThreads[entry._profile].splice(idx, 1);
+          }
+          delete liveTranscripts[id];
+        }
+      });
+      voiceState = "listening";
+      voiceStatusCustom = "";
+      renderVoiceControls();
+      renderMarlowThread();
+      return;
+    }
+
+    if (type === "function_call") {
+      void handleVoiceToolCall(ev, gen);
+      return;
+    }
+
+    if (type === "interaction.status_update") {
+      if (ev.status === "idle" && voiceState !== "tool") {
+        voiceState = "listening";
+        voiceStatusCustom = "";
+        renderVoiceControls();
+      }
+      return;
+    }
+
+    if (type === "interaction.requires_reconnection") {
+      if (!voiceReconnecting && voiceInteractionId && voiceLocalStream) {
+        voiceReconnecting = true;
+        void connectVoicePeerConnection(gen, true);
+      }
+      return;
+    }
+
+    if (type === "error") {
+      const errMsg = (ev.error && typeof ev.error.message === "string" && ev.error.message.trim())
+        ? ev.error.message.trim().slice(0, 140)
+        : "Voice connection hit a snag — tap Talk Live to reconnect.";
+      voiceState = "error";
+      voiceStatusCustom = errMsg;
+      stopMarlowVoiceSession(true);
+      return;
+    }
+
+    if (type === "interaction.completed" || type === "interaction.cancelled") {
+      stopMarlowVoiceSession(false);
+    }
+  }
+
+  function decodeVoiceChannelPayload(rawData) {
+    let text = null;
+    if (typeof rawData === "string") {
+      text = rawData;
+    } else if (rawData instanceof ArrayBuffer && typeof TextDecoder === "function") {
+      text = new TextDecoder().decode(rawData);
+    } else if (ArrayBuffer.isView(rawData) && typeof TextDecoder === "function") {
+      text = new TextDecoder().decode(rawData);
+    }
+    if (!text) return [];
+    try {
+      const parsed = JSON.parse(text);
+      if (parsed && Array.isArray(parsed.events)) return parsed.events;
+      return parsed ? [parsed] : [];
+    } catch {
+      return [];
+    }
+  }
+
+  async function connectVoicePeerConnection(gen, isReconnect) {
+    try {
+      teardownVoicePeerOnly();
+      const pc = new RTCPeerConnection({
+        iceServers: [{ urls: "stun:stun.l.google.com:19302" }],
+      });
+      voicePeer = pc;
+
+      const remoteTracks = [];
+      pc.addEventListener("track", (event) => {
+        if (gen !== voiceAttemptGen) return;
+        if (event.track && event.track.kind === "audio" && remoteTracks.indexOf(event.track) === -1) {
+          remoteTracks.push(event.track);
+        } else if (event.streams && event.streams[0]) {
+          event.streams[0].getAudioTracks().forEach((t) => {
+            if (remoteTracks.indexOf(t) === -1) remoteTracks.push(t);
+          });
+        }
+        if (remoteTracks.length > 0 && marlowVoiceAudio) {
+          voiceRemoteStream = new MediaStream(remoteTracks);
+          if (marlowVoiceAudio.srcObject !== voiceRemoteStream) {
+            marlowVoiceAudio.srcObject = voiceRemoteStream;
+          }
+          const playRes = marlowVoiceAudio.play();
+          if (playRes && typeof playRes.catch === "function") playRes.catch(() => {});
+        }
+      });
+
+      let channelOpenResolve = null;
+      let channelOpenReject = null;
+      let channelSettled = false;
+      const channelReadyPromise = new Promise((resolve, reject) => {
+        channelOpenResolve = resolve;
+        channelOpenReject = reject;
+      });
+      channelReadyPromise.catch(() => {});
+
+      const bindDataChannel = (ch) => {
+        if (!ch) return;
+        ch.binaryType = "arraybuffer";
+        voiceDataChannel = ch;
+        const onOpen = () => {
+          if (gen !== voiceAttemptGen) return;
+          voiceDataChannel = ch;
+          if (!channelSettled) {
+            channelSettled = true;
+            channelOpenResolve();
+          }
+        };
+        ch.onopen = onOpen;
+        ch.onmessage = (msgEv) => {
+          if (gen !== voiceAttemptGen) return;
+          const events = decodeVoiceChannelPayload(msgEv.data);
+          for (let i = 0; i < events.length; i++) {
+            handleVoiceServerEvent(events[i], gen);
+          }
+        };
+        ch.onerror = () => {
+          if (gen !== voiceAttemptGen) return;
+          if (!channelSettled) {
+            channelSettled = true;
+            channelOpenReject(new Error("Voice events channel failed to open."));
+          }
+        };
+        ch.onclose = () => {
+          if (gen !== voiceAttemptGen || voiceReconnecting) return;
+          if (!channelSettled) {
+            channelSettled = true;
+            channelOpenReject(new Error("Voice events channel closed during setup."));
+            return;
+          }
+          stopMarlowVoiceSession(false);
+        };
+        if (ch.readyState === "open") onOpen();
+      };
+
+      pc.addEventListener("datachannel", (ev) => {
+        if (gen !== voiceAttemptGen || !ev.channel) return;
+        if (!ev.channel.label || ev.channel.label === "events") {
+          bindDataChannel(ev.channel);
+        }
+      });
+
+      const onConnChange = () => {
+        if (gen !== voiceAttemptGen || voiceReconnecting) return;
+        if (pc.connectionState === "failed" || pc.iceConnectionState === "failed") {
+          voiceState = "error";
+          voiceStatusCustom = "Voice audio connection dropped — tap Talk Live to reconnect.";
+          stopMarlowVoiceSession(true);
+        }
+      };
+      pc.addEventListener("connectionstatechange", onConnChange);
+      pc.addEventListener("iceconnectionstatechange", onConnChange);
+
+      let hasLocalAudio = false;
+      if (voiceLocalStream) {
+        voiceLocalStream.getAudioTracks().forEach((track) => {
+          hasLocalAudio = true;
+          track.enabled = !voiceMuted;
+          const sender = pc.addTrack(track, voiceLocalStream);
+          if (sender) voiceAudioSenders.push(sender);
+        });
+      }
+      if (typeof pc.addTransceiver === "function") {
+        if (!hasLocalAudio) pc.addTransceiver("audio", { direction: "recvonly" });
+        pc.addTransceiver("video", { direction: "recvonly" });
+      }
+
+      const dc = pc.createDataChannel("events");
+      bindDataChannel(dc);
+
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      if (pc.iceGatheringState !== "complete") {
+        await new Promise((resolve) => {
+          const finish = () => {
+            pc.removeEventListener("icegatheringstatechange", check);
+            clearTimeout(timer);
+            resolve();
+          };
+          const check = () => {
+            if (pc.iceGatheringState === "complete") finish();
+          };
+          const timer = setTimeout(finish, 350);
+          pc.addEventListener("icegatheringstatechange", check);
+        });
+      }
+      if (gen !== voiceAttemptGen) return;
+
+      const offerSdp = (pc.localDescription && pc.localDescription.sdp) || offer.sdp;
+      const chosenVoice = (marlowVoiceSelect && marlowVoiceSelect.value) || "Puck";
+      const priorHistory = (marlowThreads[currentProfile] || [])
+        .filter((m) => (m.role === "user" || m.role === "assistant") && m.content && !m.live)
+        .slice(-10)
+        .map((m) => ({ role: m.role, content: m.content }));
+
+      const res = await fetch(API_BASE + "/assistant/voice/session", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        cache: "no-store",
+        body: JSON.stringify({
+          profile: currentProfile,
+          offerSdp,
+          voice: chosenVoice,
+          interactionId: isReconnect && voiceInteractionId ? voiceInteractionId : undefined,
+          history: isReconnect ? undefined : priorHistory,
+          viewContext: { activeTab: currentActiveTabName(), days: currentDays },
+        }),
+      });
+      const sessionData = await res.json().catch(() => ({}));
+      if (gen !== voiceAttemptGen) return;
+
+      if (!res.ok || !sessionData.answerSdp) {
+        let msg = "Couldn't start Live Voice right now — please try again.";
+        if (res.status === 401) msg = "Your browser session expired — please refresh and sign in again.";
+        else if (sessionData && typeof sessionData.error === "string" && sessionData.error.trim()) {
+          msg = sessionData.error.trim();
+        }
+        throw new Error(msg);
+      }
+
+      voiceInteractionId = sessionData.interactionId;
+      await pc.setRemoteDescription({ type: "answer", sdp: sessionData.answerSdp });
+      if (gen !== voiceAttemptGen) return;
+
+      await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+          reject(new Error("Timed out establishing live audio channel — please try again."));
+        }, 12000);
+        channelReadyPromise.then(
+          () => { clearTimeout(timer); resolve(); },
+          (err) => { clearTimeout(timer); reject(err); }
+        );
+      });
+      if (gen !== voiceAttemptGen) return;
+
+      voiceReconnecting = false;
+      voiceState = "listening";
+      voiceStatusCustom = "";
+      renderMarlowHeaderAndChips();
+
+      if (!isReconnect) {
+        sendVoiceEvent({
+          event_type: "input",
+          content: [
+            {
+              type: "text",
+              text: "Hi Marlow! I just connected to talk with you live. Greet me warmly in one or two short spoken sentences and ask how I'm feeling today or what I'd like to look through together.",
+            },
+          ],
+        });
+      }
+    } catch (err) {
+      if (gen !== voiceAttemptGen) return;
+      voiceReconnecting = false;
+      voiceState = "error";
+      voiceStatusCustom = (err && err.message) ? String(err.message).slice(0, 160) : "Couldn't connect Live Voice.";
+      stopMarlowVoiceSession(true);
+    }
+  }
+
+  async function toggleMarlowVoiceSession() {
+    if (isVoiceActive()) {
+      stopMarlowVoiceSession(false);
+      return;
+    }
+    if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== "function" || typeof RTCPeerConnection !== "function") {
+      voiceState = "error";
+      voiceStatusCustom = "Live Voice requires a modern browser with microphone and WebRTC support ( over HTTPS ).";
+      renderVoiceControls();
+      return;
+    }
+
+    const gen = ++voiceAttemptGen;
+    voiceState = "connecting";
+    voiceStatusCustom = "";
+    voiceMuted = false;
+    renderMarlowHeaderAndChips();
+
+    if (marlowVoiceAudio) {
+      marlowVoiceAudio.muted = false;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+      });
+      if (gen !== voiceAttemptGen) {
+        stream.getTracks().forEach((t) => { try { t.stop(); } catch {} });
+        return;
+      }
+      voiceLocalStream = stream;
+    } catch (err) {
+      if (gen !== voiceAttemptGen) return;
+      const name = (err && err.name) ? String(err.name) : "";
+      voiceState = "error";
+      if (name === "NotAllowedError" || name === "PermissionDeniedError") {
+        voiceStatusCustom = "Microphone permission was blocked — allow mic access in your browser address bar and press Talk Live.";
+      } else if (name === "NotFoundError" || name === "DevicesNotFoundError") {
+        voiceStatusCustom = "No microphone detected — connect a mic or headset and press Talk Live.";
+      } else {
+        voiceStatusCustom = "Couldn't open your microphone — check browser audio settings and try again.";
+      }
+      renderVoiceControls();
+      return;
+    }
+
+    await connectVoicePeerConnection(gen, false);
+  }
+
+  function toggleVoiceMute() {
+    if (!isVoiceActive()) return;
+    voiceMuted = !voiceMuted;
+    if (voiceLocalStream) {
+      voiceLocalStream.getAudioTracks().forEach((t) => { t.enabled = !voiceMuted; });
+    }
+    voiceAudioSenders.forEach((s) => {
+      if (s && s.track) s.track.enabled = !voiceMuted;
+    });
+    renderVoiceControls();
   }
 
   async function loadMarlowContext(profId) {
@@ -2774,8 +3611,11 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
         renderMarlowThread();
       }
       setTimeout(() => { try { marlowInput.focus(); } catch {} }, 40);
-    } else if (restoreFocus) {
-      setTimeout(() => { try { marlowLauncher.focus(); } catch {} }, 20);
+    } else {
+      renderVoiceControls();
+      if (restoreFocus) {
+        setTimeout(() => { try { marlowLauncher.focus(); } catch {} }, 20);
+      }
     }
   }
 
@@ -2784,8 +3624,23 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
     if (!trimmed || marlowBusy) return;
     const profAtSend = currentProfile;
     if (!marlowThreads[profAtSend]) marlowThreads[profAtSend] = [];
+
+    /* When Gemini Live Voice is connected, route typed messages or quick-prompt chips directly
+       into the live voice session with mode: "immediate" (instant text barge-in, answered out loud!). */
+    if (isVoiceActive() && isVoiceChannelOpen()) {
+      marlowThreads[profAtSend].push({ role: "user", content: trimmed });
+      marlowInput.value = "";
+      renderMarlowThread();
+      const sent = sendVoiceEvent({
+        event_type: "input",
+        content: [{ type: "text", text: trimmed }],
+        mode: "immediate",
+      });
+      if (sent) return;
+    }
+
     const priorHistory = marlowThreads[profAtSend]
-      .filter((m) => m.role === "user" || m.role === "assistant")
+      .filter((m) => (m.role === "user" || m.role === "assistant") && m.content && !m.live)
       .slice(-12)
       .map((m) => ({ role: m.role, content: m.content }));
 
@@ -2846,7 +3701,7 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
     } finally {
       marlowBusy = false;
       marlowSendBtn.disabled = false;
-      marlowHeaderAvatar.classList.remove("is-thinking");
+      if (voiceState !== "tool") marlowHeaderAvatar.classList.remove("is-thinking");
       if (profAtSend === currentProfile) renderMarlowThread();
     }
   }
@@ -2857,14 +3712,34 @@ export function renderDashboardHtml(mcpEndpointUrl: string, opts: DashboardRende
       marlowAbort = null;
       marlowBusy = false;
       marlowSendBtn.disabled = false;
-      marlowHeaderAvatar.classList.remove("is-thinking");
+      if (voiceState !== "tool") marlowHeaderAvatar.classList.remove("is-thinking");
     }
     void loadMarlowContext(nextProf);
   };
 
+  if (marlowVoiceBtn) {
+    marlowVoiceBtn.addEventListener("click", () => {
+      void toggleMarlowVoiceSession();
+    });
+  }
+  if (marlowMuteBtn) {
+    marlowMuteBtn.addEventListener("click", () => {
+      toggleVoiceMute();
+    });
+  }
+  if (marlowVoiceSelect) {
+    marlowVoiceSelect.addEventListener("change", () => {
+      safeStorageSet("cb_marlow_voice", marlowVoiceSelect.value);
+    });
+  }
+  window.addEventListener("pagehide", () => {
+    if (isVoiceActive()) stopMarlowVoiceSession(false);
+  });
+
   marlowLauncher.addEventListener("click", () => setMarlowOpen(true));
   marlowCloseBtn.addEventListener("click", () => setMarlowOpen(false, true));
   marlowResetBtn.addEventListener("click", () => {
+    if (isVoiceActive()) stopMarlowVoiceSession(false);
     if (marlowAbort) marlowAbort.abort();
     marlowBusy = false;
     marlowSendBtn.disabled = false;
